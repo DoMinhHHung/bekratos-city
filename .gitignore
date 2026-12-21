@@ -1,0 +1,44 @@
+# Rust build outputs
+/target/
+
+# IDEs and editor state
+/.vscode/
+/.idea/
+*.swp
+*.swo
+*.swn
+*~
+
+# Operating systems
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# WebAssembly and web packaging outputs
+*.wasm
+/pkg/
+/web-dist/
+/wasm-bindgen/
+
+# Profiling and tracing output
+*.tracy
+*.profraw
+*.profdata
+/perf.data*
+/flamegraph.svg
+/dhat-heap.json
+/dhat-ad-hoc.json
+
+# Runtime output
+/logs/
+/crashdumps/
+*.dmp
+
+# Temporary files
+*.tmp
+*.bak
