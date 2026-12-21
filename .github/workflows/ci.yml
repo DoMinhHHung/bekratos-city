@@ -49,10 +49,14 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp Cargo.lock "$RUNNER_TEMP/generated-Cargo.lock"
+          git fetch origin "$GITHUB_HEAD_REF"
+          git checkout --detach FETCH_HEAD
+          cp "$RUNNER_TEMP/generated-Cargo.lock" Cargo.lock
           git add Cargo.lock
           if ! git diff --cached --quiet; then
             git commit -m "chore: generate canonical Cargo.lock"
-            git push origin "HEAD:${{ github.event.pull_request.head.ref }}"
+            git push origin "HEAD:$GITHUB_HEAD_REF"
           fi
       - name: Upload generated Cargo.lock
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
