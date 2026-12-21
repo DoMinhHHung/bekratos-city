@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -40,30 +40,6 @@ jobs:
           sudo apt-get install --yes pkg-config libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libasound2-dev
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Generate canonical bootstrap lockfile
-        run: cargo generate-lockfile
-      - name: Commit canonical Cargo.lock for bootstrap
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          cp Cargo.lock "$RUNNER_TEMP/generated-Cargo.lock"
-          git fetch origin "$GITHUB_HEAD_REF"
-          git checkout --detach FETCH_HEAD
-          cp "$RUNNER_TEMP/generated-Cargo.lock" Cargo.lock
-          git add Cargo.lock
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: generate canonical Cargo.lock"
-            git push origin "HEAD:$GITHUB_HEAD_REF"
-          fi
-      - name: Upload generated Cargo.lock
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: bootstrap-cargo-lock
-          path: Cargo.lock
-          if-no-files-found: error
       - name: Validate workspace metadata and lockfile
         run: cargo metadata --locked --format-version 1 --no-deps
       - name: Check formatting
