@@ -8,7 +8,7 @@ with the toolchain file.
 
 Install platform prerequisites before building Bevy:
 
-- **Linux:** pkg-config, libudev-dev, libxkbcommon-dev, libwayland-dev, libx11-dev.
+- **Linux:** pkg-config, libudev-dev, libxkbcommon-dev, libwayland-dev, libx11-dev, libasound2-dev.
 - **Windows:** Visual Studio C++ Build Tools with the Desktop development with C++ workload.
 - **macOS:** Xcode Command Line Tools.
 
