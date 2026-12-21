@@ -4,8 +4,7 @@
 use bevy::prelude::{App, DefaultPlugins};
 
 use crate::{
-    core::CorePlugin, presentation::PresentationPlugin, simulation::SimulationPlugin,
-    ui::UiPlugin,
+    core::CorePlugin, presentation::PresentationPlugin, simulation::SimulationPlugin, ui::UiPlugin,
 };
 
 pub(crate) fn run() {
