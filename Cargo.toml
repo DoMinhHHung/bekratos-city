@@ -1,0 +1,18 @@
+[package]
+name = "bekratos-city"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+description = "A data-oriented city builder built with Rust and Bevy."
+license = "MIT"
+default-run = "bekratos-city"
+publish = false
+
+[dependencies]
+bevy = "0.20.1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

@@ -1,0 +1,6 @@
+# Pins the project toolchain and installs the tools/target used by local development and CI.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
