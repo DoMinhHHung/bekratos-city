@@ -1,7 +1,7 @@
 //! Public services: police, fire, health, education, and emergency response.
 //! Service capacity, coverage, and effectiveness are owned by this simulation domain.
 
-use bevy::prelude::{App, Plugin};
+use bevy_app::{App, Plugin};
 
 pub(super) struct ServicePlugin;
 

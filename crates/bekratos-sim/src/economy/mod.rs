@@ -1,7 +1,7 @@
 //! City economy: budgets, taxes, operating costs, revenue, and financial policy.
 //! Economic state changes only through validated simulation commands and systems.
 
-use bevy::prelude::{App, Plugin};
+use bevy_app::{App, Plugin};
 
 pub(super) struct EconomyPlugin;
 

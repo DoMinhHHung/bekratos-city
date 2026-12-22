@@ -12,18 +12,19 @@ introducing game rules prematurely.
 ### Core
 
 The src/core directory contains shared runtime foundations: game time, map primitives, save/load
-boundaries, and cross-system communication contracts. Core provides common infrastructure; it
-should not become a dumping ground for domain rules.
+boundaries, cross-system communication contracts, and fixed-tick scheduling. Core provides common
+infrastructure; it should not become a dumping ground for domain rules.
 
 ### Simulation
 
-The src/simulation directory is the authoritative model of the city. It owns domain data,
-validation, deterministic state transitions, and the consequences of player or AI commands.
-Domain modules include roads, zoning, buildings, citizens, traffic, utilities, public services,
-economy, and transport.
+The authoritative simulation lives in the independent `bekratos-sim` crate at
+`crates/bekratos-sim`. The game library re-exports it as `bekratos_city::simulation` to keep a
+stable integration path. This crate owns domain data, validation, deterministic state transitions,
+and consequences of player or AI commands.
 
-Simulation may use Bevy's application and ECS infrastructure, but it must not import rendering,
-windowing, visual-effect, or UI APIs. It must not depend on presentation or ui.
+The simulation crate may depend only on Bevy's `bevy_app`, `bevy_ecs`, `bevy_time`, and
+`bevy_math` foundations. It must not depend on the Bevy umbrella crate, rendering, windowing,
+presentation, or UI crates. This makes the compiler enforce the intended dependency direction.
 
 ### Presentation
 
@@ -64,33 +65,48 @@ agreed by the owning milestone before production data is added.
 1. `main.rs` delegates process startup to the library API in `lib.rs` and returns Bevy's exit status.
 2. `app.rs` installs engine defaults and top-level plugins.
 3. core may provide shared primitives and infrastructure; it must not depend on presentation.
-4. simulation may depend on core and other simulation contracts, but never on presentation or UI.
+4. `bekratos-sim` may use only its four low-level Bevy dependencies and must never depend on the game
+   crate, presentation, rendering, or UI.
 5. presentation may read simulation state and core primitives; it owns only visual output.
 6. ui may read published state and submit commands; it must not write simulation state directly.
 7. Data asset loading validates schemas and bounds before content enters simulation state.
 8. Avoid cyclic module dependencies. If two domains need to communicate, define an owned contract
    in the narrowest shared layer.
 
-## Plugin composition and system ordering
+## Fixed-tick schedule
 
-The order of plugins in an `add_plugins((...))` tuple describes application composition and plugin setup; it does **not** define the runtime execution order of the systems those plugins register. Bevy systems are scheduled independently according to their schedules and explicit ordering constraints.
+The core schedule plugin installs a `Time<Fixed>` resource and configures the `FixedUpdate`
+schedule with three ordered sets: `ApplyCommands`, `Advance`, and `Publish`. The set type is
+owned by `bekratos-sim` and re-exported through `core::schedule`, so simulation systems can use
+the contract without depending on the game crate.
 
-When one system phase must run before another, define named `SystemSet`s and configure the required order with `.chain()`, `.before()`, or `.after()` on the relevant schedule. For simulation, use the fixed-tick schedule and explicit sets for command application, state advancement, and outcome publication. Do not rely on the order of `add_plugins` calls as a system-ordering contract.
+The initial 10 Hz rate is a **provisional default**, not a locked design decision. The project owner
+must confirm the simulation tick rate before M1 implements road behavior or relies on tick timing.
+
+The order of plugins in an `add_plugins((...))` tuple describes application composition and plugin
+setup; it does **not** define the runtime execution order of the systems those plugins register.
+Bevy systems are scheduled independently according to their schedules and explicit ordering
+constraints. Use `SystemSet` and schedule configuration to define execution order.
+
+## Determinism and scale
+
+Authoritative tile coordinates, road control points, and road geometry must use integer or fixed-point
+representations with explicit precision and bounds. Convert to `f32` only when projecting the
+authoritative model into Bevy transforms, meshes, or other presentation data. Do not use floating
+point values as the source of truth for topology, snapping, intersection identity, or zoning.
+
+Simulation systems run on explicit fixed ticks. Do not make gameplay outcomes depend on render frame
+rate, wall-clock timing, entity spawn order, or nondeterministic iteration. Large maps and populations
+should be partitioned and processed with bounded work. Performance decisions should be measured
+against representative workloads rather than guessed.
 
 ## Adding a new system
 
 1. Identify the domain that owns the state and invariants.
-2. Add the data model (components/resources) to that domain, not to rendering or UI.
+2. Add the data model (components/resources) to `bekratos-sim`, not to rendering or UI.
 3. Define commands for requested changes and events/messages for committed outcomes.
-4. Implement validation and state transitions in simulation systems with explicit scheduling.
+4. Implement validation and state transitions in simulation systems and assign them to the appropriate
+   `SimulationSet`.
 5. Add presentation as a read-only projection and UI as an intent adapter when needed.
-6. Add tests for state transitions, invalid input, boundaries, and deterministic behavior.
+6. Add tests for state transitions, invalid input, boundaries, ambiguity, and deterministic behavior.
 7. Update this document and the milestone status when the architectural boundary changes.
-
-## Determinism and scale
-
-Simulation systems should use explicit fixed-tick scheduling once the time milestone defines the
-tick policy. Do not make gameplay outcomes depend on render frame rate, wall-clock timing, entity
-spawn order, or nondeterministic iteration. Large maps and populations should be partitioned and
-processed with bounded work. Performance decisions should be measured against representative
-workloads rather than guessed.

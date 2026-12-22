@@ -1,7 +1,7 @@
 //! City transport: public transport services, schedules, and passenger movement.
 //! Transport operations consume simulation state and do not own vehicle rendering.
 
-use bevy::prelude::{App, Plugin};
+use bevy_app::{App, Plugin};
 
 pub(super) struct TransportPlugin;
 

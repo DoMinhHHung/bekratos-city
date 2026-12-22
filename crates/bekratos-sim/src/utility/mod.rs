@@ -1,7 +1,7 @@
 //! Utility networks: electricity, water, sewage, waste, and other city infrastructure.
 //! Utility coverage and capacity are simulation facts, not visual effects.
 
-use bevy::prelude::{App, Plugin};
+use bevy_app::{App, Plugin};
 
 pub(super) struct UtilityPlugin;
 

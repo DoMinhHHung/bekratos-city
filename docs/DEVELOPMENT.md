@@ -28,6 +28,17 @@ cargo build --locked -p bekratos-city --target wasm32-unknown-unknown --release
 Linux packages above are installed by the shared Linux CI action. The WebAssembly command compiles
 only a `.wasm` module; this repository does not yet have browser HTML, `wasm-bindgen`, or web packaging.
 
+## Workspace and dependency boundaries
+
+The root `bekratos-city` package is the game/application integration layer. The
+`crates/bekratos-sim` package is the authoritative simulation library and is intentionally limited
+to `bevy_app`, `bevy_ecs`, `bevy_time`, and `bevy_math`. Add domain data and systems to that
+crate; do not add dependencies on the Bevy umbrella crate, rendering, assets, presentation, or UI.
+
+The game crate re-exports the simulation crate as `bekratos_city::simulation` for application and
+integration-test ergonomics. Fixed-tick phase labels are owned by the simulation crate and exposed
+through `bekratos_city::core::schedule`.
+
 ## Build profile trade-offs
 
 Development builds use optimized project code and highly optimized dependencies to keep runtime
@@ -48,8 +59,8 @@ and avoid unnecessary clean builds on constrained machines.
 5. Open a pull request with scope, design decisions, tests, and known limitations.
 6. Merge only after required CI checks pass and review feedback is resolved.
 
-Use clear imperative commit messages, for example feat(road): add deterministic segment validation
-or chore(ci): pin toolchain and audit dependencies. Do not force-push shared branches or rewrite
+Use clear imperative commit messages, for example `feat(road): add deterministic segment validation`
+or `chore(ci): pin toolchain and audit dependencies`. Do not force-push shared branches or rewrite
 published history.
 
 ## Creating a plugin
@@ -59,7 +70,7 @@ local to the owning module rather than adding feature systems directly in app.rs
 order is not a runtime system-ordering guarantee; use explicit schedules and `SystemSet` constraints.
 
 ~~~rust
-use bevy::prelude::{App, Plugin};
+use bevy_app::{App, Plugin};
 
 pub(crate) struct ExampleDomainPlugin;
 
@@ -73,6 +84,22 @@ impl Plugin for ExampleDomainPlugin {
 The skeleton plugin is intentionally empty. When implementing it, register only systems and data
 owned by that module. Keep initialization order explicit when one plugin requires another plugin's
 resources or schedules.
+
+## Fixed-tick scheduling and ambiguity checks
+
+Simulation phases belong to the `FixedUpdate` schedule and are ordered with the public
+`SimulationSet::{ApplyCommands, Advance, Publish}` contract. The current 10 Hz value is provisional
+and must be confirmed before a milestone relies on it.
+
+Headless integration tests set `ScheduleBuildSettings::ambiguity_detection` to
+`LogLevel::Error` for `FixedUpdate` and run that schedule. New systems should be assigned to the
+correct set and should not rely on plugin-add order for execution order.
+
+## Determinism
+
+Authoritative tile coordinates, road control points, and geometry use integer or fixed-point source
+data with explicit precision and bounds. `f32` is a derived representation for rendering only.
+This keeps snapping, topology, and intersection decisions independent of floating-point rounding.
 
 ## Event-driven communication
 
