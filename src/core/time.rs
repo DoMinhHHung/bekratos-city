@@ -1,5 +1,6 @@
 //! Game-clock ownership, simulation tick policy, and speed/pause controls.
-//! This plugin remains empty until the foundation milestone defines game-time behavior.
+//! The initial game-time policy belongs to Milestone 1 and is defined before road implementation.
+//! This plugin remains empty during the repository foundation milestone.
 
 use bevy::prelude::{App, Plugin};
 

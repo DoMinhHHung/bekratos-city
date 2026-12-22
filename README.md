@@ -10,9 +10,10 @@ tooling only; it does not yet implement roads, zoning, buildings, citizens, or o
 ## Tech stack
 
 - **Language:** Rust 2024 edition.
-- **Game engine:** Bevy 0.20.1.
+- **Game engine:** Bevy 0.20.1 with the `3d` and `ui` feature groups; Bevy default features are disabled.
 - **Toolchain:** Rust 1.100.1; declared MSRV 1.97.1.
-- **Targets:** Windows, macOS, Linux, and WebAssembly (wasm32-unknown-unknown).
+- **Desktop targets:** Windows, macOS, and Linux.
+- **WebAssembly:** `wasm32-unknown-unknown` is compile-tested only; browser execution and packaging are not set up yet.
 - **Quality and security:** rustfmt, Clippy, Cargo tests, cross-platform GitHub Actions, and
   cargo-audit.
 
@@ -45,7 +46,7 @@ Install native prerequisites for your platform:
 - **Windows:** Visual Studio C++ Build Tools with Desktop development with C++.
 - **macOS:** xcode-select --install
 
-Then run the empty Bevy application:
+Then run the desktop Bevy application (window title: **Bekratos City**):
 
 ~~~sh
 cargo run -p bekratos-city
@@ -61,14 +62,17 @@ cargo test --locked --workspace --all-targets --all-features
 cargo build --locked -p bekratos-city --target wasm32-unknown-unknown --release
 ~~~
 
-The first Bevy build compiles a large engine dependency graph. See Development Guide in docs/DEVELOPMENT.md
-for platform prerequisites and workflow details.
+The WebAssembly command only compiles a `.wasm` module. The repository does not yet include an `index.html`, a `wasm-bindgen` step, or browser packaging/serving support; it is not a runnable browser release yet.
+
+The first Bevy build compiles a large engine dependency graph. Release and WebAssembly builds also use thin LTO, which can increase build time. See [Development Guide](docs/DEVELOPMENT.md) for profile trade-offs and faster iterative development.
 
 ## Repository layout
 
 ~~~text
 src/
-├── main.rs, app.rs
+├── lib.rs         # Shared public plugin/application API
+├── main.rs        # Desktop executable entry point
+├── app.rs         # Bevy application composition
 ├── core/          # Shared time, map, save, and event foundations
 ├── simulation/    # Road, zoning, building, citizen, traffic, utility, service, economy, transport
 ├── presentation/  # Meshes, citizen visuals, and effects
@@ -101,20 +105,9 @@ visual projection in presentation, and player interaction in UI.
 - [Long-term roadmap](docs/ROADMAP.md)
 - [Data asset conventions](assets/README.md)
 
-## Roadmap status
+## Milestone status
 
-| Milestone | Area | Status |
-|---|---|---|
-| M0 | Repository foundation | In Progress |
-| M1 | Road system | Preparing |
-| M2 | Zoning and buildings | Preparing |
-| M3 | Utilities and public services | Preparing |
-| M4 | Citizens, traffic, and transport | Preparing |
-| M5 | Economy and city management | Preparing |
-| M6 | Persistence, content, and release readiness | Preparing |
-
-See Milestones in docs/MILESTONES.md for scope and acceptance criteria. Status changes to Done
-only after acceptance criteria are met and the merged revision passes CI.
+The authoritative milestone states, scope, and acceptance criteria live in [Milestones](docs/MILESTONES.md). A milestone is marked Done only after its criteria are met and CI passes on the merged revision.
 
 ## License
 

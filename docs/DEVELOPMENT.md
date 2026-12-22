@@ -20,12 +20,24 @@ cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo check --locked --workspace --all-targets --all-features
 cargo test --locked --workspace --all-targets --all-features
 cargo run -p bekratos-city
+# Faster iterative builds after the first compile (uses Bevy dynamic linking).
+cargo run -p bekratos-city --features bevy/dynamic_linking
 cargo build --locked -p bekratos-city --target wasm32-unknown-unknown --release
 ~~~
 
-Linux packages above are also installed by the Linux CI jobs. The first Bevy build downloads and
-compiles a substantial dependency graph; use incremental builds and avoid unnecessary clean builds
-on constrained machines.
+Linux packages above are installed by the shared Linux CI action. The WebAssembly command compiles
+only a `.wasm` module; this repository does not yet have browser HTML, `wasm-bindgen`, or web packaging.
+
+## Build profile trade-offs
+
+Development builds use optimized project code and highly optimized dependencies to keep runtime
+iteration representative. Release builds use thin LTO and one codegen unit; this can improve final
+code generation but makes clean release and WebAssembly builds take longer. For repeated local
+iteration, `cargo run --features bevy/dynamic_linking` uses Bevy's dynamic linking feature without
+declaring it as a project feature. Do not add that feature to the manifest's own `[features]` table.
+
+The first Bevy build downloads and compiles a substantial dependency graph; use incremental builds
+and avoid unnecessary clean builds on constrained machines.
 
 ## Branch and pull request workflow
 
@@ -43,7 +55,8 @@ published history.
 ## Creating a plugin
 
 Each plugin should own a narrow capability and be composed by its parent module. Keep registration
-local to the owning module rather than adding feature systems directly in app.rs.
+local to the owning module rather than adding feature systems directly in app.rs. Plugin registration
+order is not a runtime system-ordering guarantee; use explicit schedules and `SystemSet` constraints.
 
 ~~~rust
 use bevy::prelude::{App, Plugin};
