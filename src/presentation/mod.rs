@@ -4,6 +4,7 @@
 use bevy::prelude::{App, Plugin};
 
 mod building_mesh;
+mod camera;
 mod citizen_visual;
 pub(crate) mod effects;
 mod road_mesh;
@@ -14,6 +15,7 @@ pub struct PresentationPlugin;
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            camera::CameraPlugin,
             road_mesh::RoadMeshPlugin,
             building_mesh::BuildingMeshPlugin,
             citizen_visual::CitizenVisualPlugin,
