@@ -1,0 +1,11 @@
+name: Install Linux build dependencies
+description: Install native system development packages required to build Bevy on Linux.
+
+runs:
+  using: composite
+  steps:
+    - name: Install system packages
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes pkg-config libudev-dev libxkbcommon-dev libwayland-dev libx11-dev

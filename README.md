@@ -41,7 +41,7 @@ rustup toolchain install 1.100.1 --component rustfmt --component clippy --target
 
 Install native prerequisites for your platform:
 
-- **Linux:** sudo apt-get install pkg-config libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libasound2-dev
+- **Linux:** sudo apt-get install pkg-config libudev-dev libxkbcommon-dev libwayland-dev libx11-dev
 - **Windows:** Visual Studio C++ Build Tools with Desktop development with C++.
 - **macOS:** xcode-select --install
 
