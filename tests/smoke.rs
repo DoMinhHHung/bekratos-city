@@ -4,8 +4,8 @@ use bekratos_city::{
     core::{CorePlugin, schedule::SimulationSet},
     simulation::SimulationPlugin,
 };
-use bevy::{app::FixedUpdate, prelude::*};
 use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
+use bevy::{app::FixedUpdate, prelude::*};
 
 #[derive(Resource, Default)]
 struct TickTrace(Vec<&'static str>);
