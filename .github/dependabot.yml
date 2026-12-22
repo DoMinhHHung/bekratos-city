@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      bevy:
+        patterns:
+          - "bevy*"
 
   - package-ecosystem: github-actions
     directory: /

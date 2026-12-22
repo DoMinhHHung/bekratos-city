@@ -434,7 +434,6 @@ version = "0.1.0"
 dependencies = [
  "bekratos-sim",
  "bevy",
- "bevy_ecs",
 ]
 
 [[package]]
@@ -443,7 +442,6 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "bevy_math",
  "bevy_time",
 ]
 

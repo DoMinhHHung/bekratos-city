@@ -35,7 +35,7 @@ Acceptance criteria:
 Establish authoritative road data and editing behavior.
 
 Scope:
-- Define the initial game-time policy and ordered fixed-tick simulation schedule before implementing roads.
+- Confirm the provisional simulation tick rate and define game pause/speed controls in `core/time.rs` before implementing roads. The `bekratos-sim` plugin already owns the fixed-tick schedule and ordered phases.
 - Coordinate and geometry representation with documented precision and bounds.
 - Road classes/profiles, stable segment identity, connectivity, and intersection topology.
 - Road placement/removal commands, validation, costs, and atomic application.

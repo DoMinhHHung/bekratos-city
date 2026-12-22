@@ -11,7 +11,7 @@ tooling; it does not implement road editing, zoning, construction, citizens, or 
 
 - **Language:** Rust 2024 edition.
 - **Game engine:** Bevy 0.20.1 with `3d` and `ui` features.
-- **Simulation library:** `bekratos-sim`, using Bevy's `bevy_app`, `bevy_ecs`, `bevy_time`, and `bevy_math` crates only.
+- **Simulation library:** `bekratos-sim`, using Bevy's `bevy_app`, `bevy_ecs`, and `bevy_time` crates only.
 - **Toolchain:** Rust 1.100.1; declared MSRV 1.97.1.
 - **Targets:** Windows, macOS, Linux, and WebAssembly compile target (`wasm32-unknown-unknown`).
 - **Quality and security:** rustfmt, Clippy, Cargo tests, cross-platform GitHub Actions, and `cargo-audit`.
@@ -20,14 +20,14 @@ tooling; it does not implement road editing, zoning, construction, citizens, or 
 
 The codebase is organized around four layers:
 
-- **Core** — shared time, map primitives, persistence boundaries, fixed-tick schedule, and communication contracts.
-- **Simulation** — authoritative city state and deterministic domain rules in the independent `bekratos-sim` crate.
+- **Core** — application game-time controls (pause/speed), map primitives, persistence boundaries, and communication contracts.
+- **Simulation** — authoritative city state, deterministic domain rules, and fixed-tick scheduling in the independent `bekratos-sim` crate.
 - **Presentation** — render entities, meshes, materials, animation, and visual effects derived from simulation state.
 - **UI** — HUD, player tools, and information panels that submit intent and display outcomes.
 
 **Simulation is the source of truth.** The simulation crate cannot depend on the Bevy umbrella crate, rendering, presentation, or UI. Presentation is a disposable visual projection, and UI cannot directly mutate authoritative city state. Data-driven definitions are reserved under `assets/` and will be introduced with schema and validation rules in their owning milestones.
 
-The initial fixed-tick schedule orders `ApplyCommands`, `Advance`, and `Publish` phases. Its 10 Hz rate is provisional and must be confirmed before M1 depends on it.
+The `bekratos-sim` `SimulationPlugin` installs the fixed-tick schedule and orders `ApplyCommands`, `Advance`, and `Publish`. Its 10 Hz rate is provisional and must be confirmed before M1 depends on it. Pause/speed controls remain an M1 responsibility of `core/time.rs`.
 
 ## Build and run
 
@@ -75,7 +75,7 @@ src/
 ├── lib.rs
 ├── main.rs
 ├── app.rs
-├── core/          # Shared foundations and fixed-tick orchestration
+├── core/          # Shared foundations and game-time pause/speed controls
 ├── presentation/  # Meshes, camera, citizen visuals, and effects
 └── ui/            # HUD, tools, and panels
 assets/

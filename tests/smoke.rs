@@ -5,7 +5,7 @@ use bekratos_city::{
     simulation::SimulationPlugin,
 };
 use bevy::{app::FixedUpdate, prelude::*};
-use bevy_ecs::schedule::{IntoScheduleConfigs, LogLevel, ScheduleBuildSettings};
+use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
 
 #[derive(Resource, Default)]
 struct TickTrace(Vec<&'static str>);
