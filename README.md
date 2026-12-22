@@ -4,33 +4,30 @@
 creative freedom of *Cities: Skylines* and *Cities: Skylines II*. It is written in **Rust** with the
 **Bevy** game engine.
 
-The project is at its repository-foundation stage. This setup establishes the architecture and
-tooling only; it does not yet implement roads, zoning, buildings, citizens, or other gameplay.
+The project is at its repository-foundation stage. The current work establishes architecture and
+tooling; it does not implement road editing, zoning, construction, citizens, or other gameplay.
 
 ## Tech stack
 
 - **Language:** Rust 2024 edition.
-- **Game engine:** Bevy 0.20.1 with the `3d` and `ui` feature groups; Bevy default features are disabled.
+- **Game engine:** Bevy 0.20.1 with `3d` and `ui` features.
+- **Simulation library:** `bekratos-sim`, using Bevy's `bevy_app`, `bevy_ecs`, `bevy_time`, and `bevy_math` crates only.
 - **Toolchain:** Rust 1.100.1; declared MSRV 1.97.1.
-- **Desktop targets:** Windows, macOS, and Linux.
-- **WebAssembly:** `wasm32-unknown-unknown` is compile-tested only; browser execution and packaging are not set up yet.
-- **Quality and security:** rustfmt, Clippy, Cargo tests, cross-platform GitHub Actions, and
-  cargo-audit.
+- **Targets:** Windows, macOS, Linux, and WebAssembly compile target (`wasm32-unknown-unknown`).
+- **Quality and security:** rustfmt, Clippy, Cargo tests, cross-platform GitHub Actions, and `cargo-audit`.
 
 ## Architecture at a glance
 
 The codebase is organized around four layers:
 
-- **Core** — shared time, map primitives, persistence boundaries, and communication contracts.
-- **Simulation** — authoritative city state and deterministic domain rules.
-- **Presentation** — render entities, meshes, materials, animation, and visual effects derived
-  from simulation state.
+- **Core** — shared time, map primitives, persistence boundaries, fixed-tick schedule, and communication contracts.
+- **Simulation** — authoritative city state and deterministic domain rules in the independent `bekratos-sim` crate.
+- **Presentation** — render entities, meshes, materials, animation, and visual effects derived from simulation state.
 - **UI** — HUD, player tools, and information panels that submit intent and display outcomes.
 
-**Simulation is the source of truth.** Presentation is a disposable visual projection, and UI
-cannot directly mutate authoritative city state. Plugins compose each layer; domain communication
-uses explicit commands and typed events/messages. Data-driven definitions are reserved under
-assets/ and will be introduced with schema and validation rules in their owning milestones.
+**Simulation is the source of truth.** The simulation crate cannot depend on the Bevy umbrella crate, rendering, presentation, or UI. Presentation is a disposable visual projection, and UI cannot directly mutate authoritative city state. Data-driven definitions are reserved under `assets/` and will be introduced with schema and validation rules in their owning milestones.
+
+The initial fixed-tick schedule orders `ApplyCommands`, `Advance`, and `Publish` phases. Its 10 Hz rate is provisional and must be confirmed before M1 depends on it.
 
 ## Build and run
 
@@ -42,11 +39,11 @@ rustup toolchain install 1.100.1 --component rustfmt --component clippy --target
 
 Install native prerequisites for your platform:
 
-- **Linux:** sudo apt-get install pkg-config libudev-dev libxkbcommon-dev libwayland-dev libx11-dev
+- **Linux:** `sudo apt-get install pkg-config libudev-dev libxkbcommon-dev libwayland-dev libx11-dev`
 - **Windows:** Visual Studio C++ Build Tools with Desktop development with C++.
-- **macOS:** xcode-select --install
+- **macOS:** `xcode-select --install`
 
-Then run the desktop Bevy application (window title: **Bekratos City**):
+Run the desktop application:
 
 ~~~sh
 cargo run -p bekratos-city
@@ -62,40 +59,36 @@ cargo test --locked --workspace --all-targets --all-features
 cargo build --locked -p bekratos-city --target wasm32-unknown-unknown --release
 ~~~
 
-The WebAssembly command only compiles a `.wasm` module. The repository does not yet include an `index.html`, a `wasm-bindgen` step, or browser packaging/serving support; it is not a runnable browser release yet.
-
-The first Bevy build compiles a large engine dependency graph. Release and WebAssembly builds also use thin LTO, which can increase build time. See [Development Guide](docs/DEVELOPMENT.md) for profile trade-offs and faster iterative development.
+WebAssembly is compile-tested only; browser execution and packaging are not set up.
 
 ## Repository layout
 
 ~~~text
+crates/
+└── bekratos-sim/
+    ├── Cargo.toml
+    └── src/
+        ├── lib.rs
+        ├── schedule.rs
+        └── road/, zoning/, building/, citizen/, traffic/, utility/, service/, economy/, transport/
 src/
-├── lib.rs         # Shared public plugin/application API
-├── main.rs        # Desktop executable entry point
-├── app.rs         # Bevy application composition
-├── core/          # Shared time, map, save, and event foundations
-├── simulation/    # Road, zoning, building, citizen, traffic, utility, service, economy, transport
-├── presentation/  # Meshes, citizen visuals, and effects
+├── lib.rs
+├── main.rs
+├── app.rs
+├── core/          # Shared foundations and fixed-tick orchestration
+├── presentation/  # Meshes, camera, citizen visuals, and effects
 └── ui/            # HUD, tools, and panels
 assets/
-├── buildings/
-├── roads/
-├── services/
-└── utilities/
 docs/
-├── ARCHITECTURE.md
-├── DEVELOPMENT.md
-├── MILESTONES.md
-└── ROADMAP.md
 .github/workflows/ci.yml
 ~~~
 
 ## Development workflow
 
 Work on focused feature branches and open pull requests against main. Run rustfmt, Clippy,
-tests, and relevant platform checks before requesting review. CI validates Linux, Windows, macOS,
-the MSRV, WebAssembly, and the committed dependency lockfile. Keep simulation rules in simulation,
-visual projection in presentation, and player interaction in UI.
+tests, and relevant platform checks before requesting review. Keep authoritative simulation rules in
+`bekratos-sim`, visual projection in presentation, and player interaction in UI. Use explicit
+`SimulationSet` ordering rather than plugin-add order.
 
 ## Documentation
 
@@ -107,8 +100,8 @@ visual projection in presentation, and player interaction in UI.
 
 ## Milestone status
 
-The authoritative milestone states, scope, and acceptance criteria live in [Milestones](docs/MILESTONES.md). A milestone is marked Done only after its criteria are met and CI passes on the merged revision.
+The authoritative milestone states, scope, and acceptance criteria live in [Milestones](docs/MILESTONES.md).
 
 ## License
 
-Licensed under the MIT License (LICENSE).
+Licensed under the [MIT License](LICENSE).
