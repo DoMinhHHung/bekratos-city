@@ -14,7 +14,7 @@ pub(crate) mod utility;
 pub(crate) mod zoning;
 
 /// Registers domain plugins. Domain systems will be scheduled here in later milestones.
-pub(crate) struct SimulationPlugin;
+pub struct SimulationPlugin;
 
 impl Plugin for SimulationPlugin {
     fn build(&self, app: &mut App) {

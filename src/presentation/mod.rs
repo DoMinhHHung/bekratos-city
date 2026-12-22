@@ -9,7 +9,7 @@ pub(crate) mod effects;
 mod road_mesh;
 
 /// Registers all rendering and visual projection plugins.
-pub(crate) struct PresentationPlugin;
+pub struct PresentationPlugin;
 
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {

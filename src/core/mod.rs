@@ -9,7 +9,7 @@ pub(crate) mod save;
 pub(crate) mod time;
 
 /// Registers shared foundations before simulation, presentation, and UI plugins.
-pub(crate) struct CorePlugin;
+pub struct CorePlugin;
 
 impl Plugin for CorePlugin {
     fn build(&self, app: &mut App) {
