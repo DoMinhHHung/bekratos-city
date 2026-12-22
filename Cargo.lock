@@ -432,7 +432,19 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 name = "bekratos-city"
 version = "0.1.0"
 dependencies = [
+ "bekratos-sim",
  "bevy",
+ "bevy_ecs",
+]
+
+[[package]]
+name = "bekratos-sim"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_time",
 ]
 
 [[package]]
