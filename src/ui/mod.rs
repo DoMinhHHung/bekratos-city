@@ -8,7 +8,7 @@ pub(crate) mod panels;
 pub(crate) mod tools;
 
 /// Registers the HUD, player tools, and information panels.
-pub(crate) struct UiPlugin;
+pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {

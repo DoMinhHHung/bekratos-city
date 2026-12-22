@@ -1,15 +1,22 @@
 //! Application composition root.
-//! Creates the Bevy App, installs engine defaults, and registers the top-level project plugins.
 
-use bevy::prelude::{App, DefaultPlugins};
+use bevy::prelude::*;
 
 use crate::{
     core::CorePlugin, presentation::PresentationPlugin, simulation::SimulationPlugin, ui::UiPlugin,
 };
 
-pub(crate) fn run() {
+/// Builds and runs the game, returning Bevy's exit status.
+pub fn run() -> AppExit {
     App::new()
-        .add_plugins(DefaultPlugins)
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Bekratos City".into(),
+                fit_canvas_to_parent: true,
+                ..default()
+            }),
+            ..default()
+        }))
         .add_plugins((CorePlugin, SimulationPlugin, PresentationPlugin, UiPlugin))
-        .run();
+        .run()
 }
