@@ -1,6 +1,6 @@
 //! Authoritative city simulation crate.
 //!
-//! This crate intentionally depends only on Bevy's app, ECS, time, and math foundations.
+//! This crate intentionally depends only on Bevy's app, ECS, and time foundations.
 //! It does not depend on the Bevy umbrella crate, rendering, presentation, or UI layers.
 
 #![forbid(unsafe_code)]
@@ -24,6 +24,7 @@ pub struct SimulationPlugin;
 impl Plugin for SimulationPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            schedule::SchedulePlugin,
             road::RoadPlugin,
             zoning::ZoningPlugin,
             building::BuildingPlugin,

@@ -32,12 +32,13 @@ only a `.wasm` module; this repository does not yet have browser HTML, `wasm-bin
 
 The root `bekratos-city` package is the game/application integration layer. The
 `crates/bekratos-sim` package is the authoritative simulation library and is intentionally limited
-to `bevy_app`, `bevy_ecs`, `bevy_time`, and `bevy_math`. Add domain data and systems to that
+to `bevy_app`, `bevy_ecs`, and `bevy_time`. Add domain data and systems to that
 crate; do not add dependencies on the Bevy umbrella crate, rendering, assets, presentation, or UI.
 
 The game crate re-exports the simulation crate as `bekratos_city::simulation` for application and
-integration-test ergonomics. Fixed-tick phase labels are owned by the simulation crate and exposed
-through `bekratos_city::core::schedule`.
+integration-test ergonomics. The simulation crate's `SimulationPlugin` owns and installs fixed-tick
+phase ordering; `SimulationSet` is re-exported through `bekratos_city::core::schedule` for
+application compatibility. `core/time.rs` is reserved for M1 pause/speed controls.
 
 ## Build profile trade-offs
 
@@ -91,9 +92,11 @@ Simulation phases belong to the `FixedUpdate` schedule and are ordered with the 
 `SimulationSet::{ApplyCommands, Advance, Publish}` contract. The current 10 Hz value is provisional
 and must be confirmed before a milestone relies on it.
 
-Headless integration tests set `ScheduleBuildSettings::ambiguity_detection` to
-`LogLevel::Error` for `FixedUpdate` and run that schedule. New systems should be assigned to the
-correct set and should not rely on plugin-add order for execution order.
+The `bekratos-sim` crate has a headless integration test that installs only `SimulationPlugin`,
+sets `ScheduleBuildSettings::ambiguity_detection` to `LogLevel::Error`, and verifies that the
+phases execute in order. This protects the schedule contract from accidentally depending on
+`CorePlugin`. New systems should be assigned to the correct set and should not rely on plugin-add
+order for execution order.
 
 ## Determinism
 

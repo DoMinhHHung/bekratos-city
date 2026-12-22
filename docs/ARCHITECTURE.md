@@ -11,9 +11,10 @@ introducing game rules prematurely.
 
 ### Core
 
-The src/core directory contains shared runtime foundations: game time, map primitives, save/load
-boundaries, cross-system communication contracts, and fixed-tick scheduling. Core provides common
-infrastructure; it should not become a dumping ground for domain rules.
+The `src/core` directory contains shared application foundations: game-time controls (pause and
+speed), map primitives, save/load boundaries, and cross-system communication contracts. Fixed-tick
+timing and ordered simulation phases are owned by `bekratos-sim`; Core does not install or order
+the simulation schedule.
 
 ### Simulation
 
@@ -22,8 +23,7 @@ The authoritative simulation lives in the independent `bekratos-sim` crate at
 stable integration path. This crate owns domain data, validation, deterministic state transitions,
 and consequences of player or AI commands.
 
-The simulation crate may depend only on Bevy's `bevy_app`, `bevy_ecs`, `bevy_time`, and
-`bevy_math` foundations. It must not depend on the Bevy umbrella crate, rendering, windowing,
+The simulation crate may depend only on Bevy's `bevy_app`, `bevy_ecs`, and `bevy_time` foundations. It must not depend on the Bevy umbrella crate, rendering, windowing,
 presentation, or UI crates. This makes the compiler enforce the intended dependency direction.
 
 ### Presentation
@@ -65,8 +65,8 @@ agreed by the owning milestone before production data is added.
 1. `main.rs` delegates process startup to the library API in `lib.rs` and returns Bevy's exit status.
 2. `app.rs` installs engine defaults and top-level plugins.
 3. core may provide shared primitives and infrastructure; it must not depend on presentation.
-4. `bekratos-sim` may use only its four low-level Bevy dependencies and must never depend on the game
-   crate, presentation, rendering, or UI.
+4. `bekratos-sim` may use only its three low-level Bevy dependencies and must never depend on the
+   game crate, presentation, rendering, or UI.
 5. presentation may read simulation state and core primitives; it owns only visual output.
 6. ui may read published state and submit commands; it must not write simulation state directly.
 7. Data asset loading validates schemas and bounds before content enters simulation state.
@@ -75,13 +75,15 @@ agreed by the owning milestone before production data is added.
 
 ## Fixed-tick schedule
 
-The core schedule plugin installs a `Time<Fixed>` resource and configures the `FixedUpdate`
-schedule with three ordered sets: `ApplyCommands`, `Advance`, and `Publish`. The set type is
-owned by `bekratos-sim` and re-exported through `core::schedule`, so simulation systems can use
-the contract without depending on the game crate.
+The `bekratos-sim::SimulationPlugin` installs a `Time<Fixed>` resource and configures the
+`FixedUpdate` schedule with three ordered sets: `ApplyCommands`, `Advance`, and `Publish`.
+This makes the ordering contract effective even when a host application uses `SimulationPlugin`
+without the game's `CorePlugin`. The set type is owned by `bekratos-sim` and re-exported through
+`core::schedule` for application compatibility.
 
-The initial 10 Hz rate is a **provisional default**, not a locked design decision. The project owner
-must confirm the simulation tick rate before M1 implements road behavior or relies on tick timing.
+The initial 10 Hz rate is a **provisional default**, not a locked design decision. M1 must confirm
+the simulation tick rate and implement pause/speed controls in `core/time.rs` before road behavior
+relies on the final timing policy.
 
 The order of plugins in an `add_plugins((...))` tuple describes application composition and plugin
 setup; it does **not** define the runtime execution order of the systems those plugins register.

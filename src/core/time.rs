@@ -1,6 +1,6 @@
-//! Game-clock ownership, simulation tick policy, and speed/pause controls.
-//! The initial game-time policy belongs to Milestone 1 and is defined before road implementation.
-//! This plugin remains empty during the repository foundation milestone.
+//! Game-time controls for pausing and changing simulation speed.
+//! Fixed-tick timing and ordered simulation phases are owned by bekratos-sim.
+//! This plugin remains empty until M1 implements the pause/speed controls.
 
 use bevy::prelude::{App, Plugin};
 
