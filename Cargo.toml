@@ -8,8 +8,14 @@ license = "MIT"
 default-run = "bekratos-city"
 publish = false
 
+[workspace]
+members = ["crates/bekratos-sim"]
+resolver = "3"
+
 [dependencies]
 bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui"] }
+bevy_ecs = { version = "0.20.1", default-features = false, features = ["std"] }
+bekratos-sim = { path = "crates/bekratos-sim" }
 
 [lints.rust]
 unsafe_code = "forbid"

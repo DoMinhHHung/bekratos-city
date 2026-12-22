@@ -3,5 +3,5 @@
 pub mod app;
 pub mod core;
 pub mod presentation;
-pub mod simulation;
+pub use bekratos_sim as simulation;
 pub mod ui;
