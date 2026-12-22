@@ -9,7 +9,7 @@ default-run = "bekratos-city"
 publish = false
 
 [dependencies]
-bevy = "0.20.1"
+bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui"] }
 
 [lints.rust]
 unsafe_code = "forbid"
