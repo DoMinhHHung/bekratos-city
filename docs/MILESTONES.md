@@ -14,9 +14,9 @@ Milestone status is one of:
 Establish a reproducible repository and the architectural boundaries for the game.
 
 Scope:
-- Rust binary crate, pinned toolchain, Bevy application bootstrap, and a minimal empty window.
+- Rust library and desktop binary, pinned toolchain, Bevy application bootstrap, a titled desktop window, and a primary 3D camera.
 - Core, simulation, presentation, and UI plugin composition.
-- Source, assets, and documentation layout.
+- Source, assets, and documentation layout, plus a headless integration smoke test for Core and Simulation plugin startup.
 - Cross-platform CI, MSRV verification, WASM compilation, and dependency audit.
 - Repository usage, development standards, and roadmap documentation.
 
@@ -24,7 +24,7 @@ Acceptance criteria:
 - Formatting and Clippy with warnings denied pass.
 - Locked workspace checks and tests pass on CI.
 - Rust 1.97.1 MSRV check passes.
-- WASM target builds with the committed lockfile.
+- WASM target compiles with the committed lockfile (browser execution/packaging is not part of M0).
 - CI audit completes without unreviewed advisories.
 - No gameplay feature is included in this milestone.
 
@@ -35,6 +35,7 @@ Acceptance criteria:
 Establish authoritative road data and editing behavior.
 
 Scope:
+- Define the initial game-time policy and ordered fixed-tick simulation schedule before implementing roads.
 - Coordinate and geometry representation with documented precision and bounds.
 - Road classes/profiles, stable segment identity, connectivity, and intersection topology.
 - Road placement/removal commands, validation, costs, and atomic application.

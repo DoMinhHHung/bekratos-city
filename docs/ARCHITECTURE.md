@@ -61,8 +61,8 @@ agreed by the owning milestone before production data is added.
 
 ## Dependency rules
 
-1. main.rs calls the application composition root only.
-2. app.rs installs engine defaults and top-level plugins.
+1. `main.rs` delegates process startup to the library API in `lib.rs` and returns Bevy's exit status.
+2. `app.rs` installs engine defaults and top-level plugins.
 3. core may provide shared primitives and infrastructure; it must not depend on presentation.
 4. simulation may depend on core and other simulation contracts, but never on presentation or UI.
 5. presentation may read simulation state and core primitives; it owns only visual output.
@@ -70,6 +70,12 @@ agreed by the owning milestone before production data is added.
 7. Data asset loading validates schemas and bounds before content enters simulation state.
 8. Avoid cyclic module dependencies. If two domains need to communicate, define an owned contract
    in the narrowest shared layer.
+
+## Plugin composition and system ordering
+
+The order of plugins in an `add_plugins((...))` tuple describes application composition and plugin setup; it does **not** define the runtime execution order of the systems those plugins register. Bevy systems are scheduled independently according to their schedules and explicit ordering constraints.
+
+When one system phase must run before another, define named `SystemSet`s and configure the required order with `.chain()`, `.before()`, or `.after()` on the relevant schedule. For simulation, use the fixed-tick schedule and explicit sets for command application, state advancement, and outcome publication. Do not rely on the order of `add_plugins` calls as a system-ordering contract.
 
 ## Adding a new system
 

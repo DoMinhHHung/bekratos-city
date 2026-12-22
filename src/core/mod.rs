@@ -8,7 +8,7 @@ pub(crate) mod map;
 pub(crate) mod save;
 pub(crate) mod time;
 
-/// Registers shared foundations before simulation, presentation, and UI plugins.
+/// Composes shared foundation plugins; runtime system order is configured with schedules and SystemSet.
 pub struct CorePlugin;
 
 impl Plugin for CorePlugin {
