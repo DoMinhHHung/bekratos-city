@@ -12,9 +12,13 @@ introducing game rules prematurely.
 ### Core
 
 The `src/core` directory contains shared application foundations: game-time controls (pause and
-speed), map primitives, save/load boundaries, and cross-system communication contracts. Fixed-tick
-timing and ordered simulation phases are owned by `bekratos-sim`; Core does not install or order
-the simulation schedule.
+speed), general map primitives, save/load boundaries, and cross-system communication contracts.
+Fixed-tick timing and ordered simulation phases are owned by `bekratos-sim`; Core does not install
+or order the simulation schedule.
+
+Road-domain coordinates are not general Core map primitives: `WorldPos`, road IDs, road commands,
+road outcomes, and road validation errors belong to `bekratos-sim`. They must not be defined in
+the game crate's `src/core`, UI, or presentation modules.
 
 ### Simulation
 
@@ -23,26 +27,63 @@ The authoritative simulation lives in the independent `bekratos-sim` crate at
 stable integration path. This crate owns domain data, validation, deterministic state transitions,
 and consequences of player or AI commands.
 
-The simulation crate may depend only on Bevy's `bevy_app`, `bevy_ecs`, and `bevy_time` foundations. It must not depend on the Bevy umbrella crate, rendering, windowing,
-presentation, or UI crates. This makes the compiler enforce the intended dependency direction.
+For roads, that ownership includes `WorldPos`, `NodeId`, `SegmentId`, `RoadTypeId`,
+`RoadGeometry`, `RoadNode`, `RoadSegment`, `RoadNetwork`, `RoadCommand`, `RoadOutcome`,
+and `RoadError`. The canonical M1a contract is documented in
+[Road System — M1a](design/road-system-m1a.md).
+
+The simulation crate may depend only on Bevy's `bevy_app`, `bevy_ecs`, and `bevy_time`
+foundations. It must not depend on the Bevy umbrella crate, rendering, windowing, presentation, or
+UI crates. This makes the compiler enforce the intended dependency direction.
 
 ### Presentation
 
-The src/presentation directory reads simulation state and builds render-facing entities, meshes,
-materials, animations, and transient effects. Presentation is a projection of authoritative data.
-A visual entity may be rebuilt or discarded without changing the simulated city.
+The `src/presentation` directory reads authoritative simulation state and committed outcomes,
+then builds render-facing entities, meshes, materials, animations, and transient effects.
+Presentation is a projection of authoritative data. A visual entity may be rebuilt or discarded
+without changing the simulated city.
+
+For roads, presentation may read `RoadNetwork` and `RoadOutcome` to build or update road meshes.
+It must not create, split, delete, or otherwise mutate road topology.
 
 ### UI
 
-The src/ui directory owns HUD elements, editing tools, and information panels. UI translates player
-input into explicit intents or commands and displays state/events. It must not directly mutate
-authoritative simulation data.
+The `src/ui` directory owns HUD elements, editing tools, and information panels. UI translates
+player input into explicit intents or typed simulation commands and displays published state and
+outcomes. It must not directly mutate authoritative simulation data.
+
+For road editing, the UI/Road Tool translates mouse input into a `WorldPos` and submits a
+`RoadCommand`. It does not own road IDs, topology, validation, or state mutation.
 
 ### Data assets
 
-The assets directory holds versioned, data-driven definitions for buildings, roads, services,
+The `assets` directory holds versioned, data-driven definitions for buildings, roads, services,
 utilities, and future content. The schema, loader, validation policy, and migration rules must be
 agreed by the owning milestone before production data is added.
+
+## Road command and state ownership
+
+The road system follows the same strict boundary as every other authoritative simulation domain:
+
+1. **Simulation is the source of truth.** `RoadNetwork` and all road topology/identity live in
+   `bekratos-sim`.
+2. **UI sends commands only.** UI converts player input to `RoadCommand`; it never writes nodes,
+   segments, adjacency sets, or ID allocators.
+3. **Simulation plans and applies.** The simulation validates a command against an immutable view
+   of the current network, produces a plan, and commits that plan only after validation succeeds.
+   A rejected or stale plan leaves the network unchanged.
+4. **Presentation reads outcomes and state.** Presentation consumes committed `RoadOutcome`
+   messages and read-only road state to project meshes. It does not decide whether an edit is valid.
+5. **Headless behavior is complete behavior.** Road construction, removal, snapping, splitting,
+   crossing detection, and validation must work in simulation tests without a window or renderer.
+
+The road command boundary is independent of elapsed simulation time: queued road commands are
+processed deterministically in FIFO order even while the game is paused. Pausing prevents simulation
+time/advancement from progressing; it does not prevent the player from editing roads. Processing a
+road command while paused must not advance the simulation clock.
+
+See [M1a acceptance criteria](MILESTONES.md#m1a--road-simulation-headless) and the full
+[Road System — M1a design](design/road-system-m1a.md).
 
 ## Core principles
 
@@ -55,6 +96,8 @@ agreed by the owning milestone before production data is added.
   messages, and events with clear ownership and lifecycle. Avoid hidden direct mutation.
 - **Simulation authority:** only simulation systems apply validated changes to city state.
   Presentation and UI are consumers/producers of intent, not sources of truth.
+- **Determinism:** use stable IDs, ordered collections, integer/fixed-point authoritative geometry,
+  explicit command ordering, and validation before mutation.
 - **Data-driven content:** tuneable content belongs in validated assets rather than hard-coded
   conditionals spread across systems.
 - **Single Responsibility:** modules own one domain or one technical concern and expose narrow
@@ -64,11 +107,12 @@ agreed by the owning milestone before production data is added.
 
 1. `main.rs` delegates process startup to the library API in `lib.rs` and returns Bevy's exit status.
 2. `app.rs` installs engine defaults and top-level plugins.
-3. core may provide shared primitives and infrastructure; it must not depend on presentation.
+3. Core may provide shared primitives and infrastructure; it must not depend on presentation and
+   must not own road-domain coordinates or contracts.
 4. `bekratos-sim` may use only its three low-level Bevy dependencies and must never depend on the
-   game crate, presentation, rendering, or UI.
-5. presentation may read simulation state and core primitives; it owns only visual output.
-6. ui may read published state and submit commands; it must not write simulation state directly.
+   game crate, presentation, rendering, or UI. Road-domain types and commands are defined here.
+5. Presentation may read simulation state and Core primitives; it owns only visual output.
+6. UI may read published state and submit typed commands; it must not write simulation state directly.
 7. Data asset loading validates schemas and bounds before content enters simulation state.
 8. Avoid cyclic module dependencies. If two domains need to communicate, define an owned contract
    in the narrowest shared layer.
@@ -83,7 +127,8 @@ without the game's `CorePlugin`. The set type is owned by `bekratos-sim` and re-
 
 The initial 10 Hz rate is a **provisional default**, not a locked design decision. M1 must confirm
 the simulation tick rate and implement pause/speed controls in `core/time.rs` before road behavior
-relies on the final timing policy.
+relies on the final timing policy. The road command boundary must remain serviceable while paused;
+the implementation must not require a fixed-time advance merely to apply a player road edit.
 
 The order of plugins in an `add_plugins((...))` tuple describes application composition and plugin
 setup; it does **not** define the runtime execution order of the systems those plugins register.
@@ -92,13 +137,14 @@ constraints. Use `SystemSet` and schedule configuration to define execution orde
 
 ## Determinism and scale
 
-Authoritative tile coordinates, road control points, and road geometry must use integer or fixed-point
-representations with explicit precision and bounds. Convert to `f32` only when projecting the
-authoritative model into Bevy transforms, meshes, or other presentation data. Do not use floating
-point values as the source of truth for topology, snapping, intersection identity, or zoning.
+Authoritative tile coordinates, world positions, road control points, and road geometry must use
+integer or fixed-point representations with explicit precision and bounds. Convert to `f32` only
+when projecting the authoritative model into Bevy transforms, meshes, or other presentation data.
+Do not use floating point values as the source of truth for topology, snapping, intersection identity,
+or zoning.
 
-Simulation systems run on explicit fixed ticks. Do not make gameplay outcomes depend on render frame
-rate, wall-clock timing, entity spawn order, or nondeterministic iteration. Large maps and populations
+Simulation systems run on explicit fixed ticks. Do not make gameplay outcomes depend on render FPS,
+wall-clock timing, entity spawn order, or nondeterministic iteration. Large maps and populations
 should be partitioned and processed with bounded work. Performance decisions should be measured
 against representative workloads rather than guessed.
 
