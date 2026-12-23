@@ -31,7 +31,7 @@ The `bekratos-sim` `SimulationPlugin` installs the fixed-tick schedule and order
 
 ## Build and run
 
-Install Rust using the pinned toolchain:
+Install `rustup` first from [https://rustup.rs](https://rustup.rs), then install the pinned toolchain:
 
 ~~~sh
 rustup toolchain install 1.100.1 --component rustfmt --component clippy --target wasm32-unknown-unknown
@@ -39,7 +39,7 @@ rustup toolchain install 1.100.1 --component rustfmt --component clippy --target
 
 Install native prerequisites for your platform:
 
-- **Linux:** `sudo apt-get install pkg-config libudev-dev libxkbcommon-dev libwayland-dev libx11-dev`
+- **Linux (Debian/Ubuntu):** `sudo apt-get install build-essential pkg-config libudev-dev libxkbcommon-dev libwayland-dev libx11-dev`. On other Linux distributions, install the equivalent packages using that distribution's package manager.
 - **Windows:** Visual Studio C++ Build Tools with Desktop development with C++.
 - **macOS:** `xcode-select --install`
 
