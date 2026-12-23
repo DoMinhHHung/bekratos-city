@@ -9,44 +9,80 @@ Milestone status is one of:
 
 ## Milestone 0 — Foundation
 
-**Status: In Progress**
+**Status: Done**
 
-Establish a reproducible repository and the architectural boundaries for the game.
+Establish the reproducible repository, toolchain, CI pipeline, and architectural boundaries for the game.
 
-Scope:
-- Rust library and desktop binary, pinned toolchain, Bevy application bootstrap, a titled desktop window, and a primary 3D camera.
-- Core, simulation, presentation, and UI plugin composition.
-- Source, assets, and documentation layout, plus a headless integration smoke test for Core and Simulation plugin startup.
-- Cross-platform CI, MSRV verification, WASM compilation, and dependency audit.
-- Repository usage, development standards, and roadmap documentation.
+Completed:
+- Rust workspace structure with the game/application crate and the independent `crates/bekratos-sim` simulation crate.
+- Binary/library entry points and the top-level application composition.
+- Core, Simulation, Presentation, and UI plugin skeletons, composed by the application without moving domain ownership into the game crate.
+- The simulation-owned fixed-tick schedule and a headless SimulationPlugin integration smoke test.
+- Pinned Rust 1.100.1 toolchain, declared Rust 1.97.1 MSRV, committed lockfile, formatting/Clippy components, and the `wasm32-unknown-unknown` target.
+- Cross-platform CI foundations for Linux, Windows, and macOS, including locked workspace checks/tests, formatting, Clippy, WebAssembly compilation, and dependency auditing.
+- Foundational architecture, development, and milestone documentation.
 
-Acceptance criteria:
-- Formatting and Clippy with warnings denied pass.
-- Locked workspace checks and tests pass on CI.
-- Rust 1.97.1 MSRV check passes.
-- WASM target compiles with the committed lockfile (browser execution/packaging is not part of M0).
-- CI audit completes without unreviewed advisories.
-- No gameplay feature is included in this milestone.
+Acceptance evidence:
+- Required CI for the current `main` revision completes successfully.
+- Formatting, Clippy with warnings denied, locked workspace checks, and workspace tests are part of the CI contract.
+- The pinned toolchain and WebAssembly target are reproducible from the committed toolchain configuration.
+- The simulation plugin can be started and tested headlessly without the game window or rendering stack.
+- No gameplay or road simulation feature is included in M0.
 
 ## Milestone 1 — Road System
 
 **Status: Preparing**
 
-Establish authoritative road data and editing behavior.
+Milestone 1 is split into two strictly ordered delivery stages. **M1a must be implemented, tested, and accepted in full before M1b work starts.** M1b is blocked until M1a is Done.
+
+### M1a — Road Simulation (Headless)
+
+**Status: Preparing**
+
+Implement the authoritative, deterministic road network and its editing commands entirely in `bekratos-sim`. This stage has no rendering, camera, mouse tool, or window dependency.
 
 Scope:
-- Confirm the provisional simulation tick rate and define game pause/speed controls in `core/time.rs` before implementing roads. The `bekratos-sim` plugin already owns the fixed-tick schedule and ordered phases.
-- Coordinate and geometry representation with documented precision and bounds.
-- Road classes/profiles, stable segment identity, connectivity, and intersection topology.
-- Road placement/removal commands, validation, costs, and atomic application.
-- Deterministic road graph updates and typed outcome events.
-- Road mesh generation as a presentation-only projection.
+- Build and remove straight road segments deterministically.
+- Snap candidate endpoints to existing road nodes, split segments, and create shared nodes at crossings.
+- Use an explicit Plan → Apply flow. Planning and validation are read-only; a rejected command must not mutate any part of `RoadNetwork`.
+- Process road commands while the game is paused, without advancing simulation time.
+- Keep topology and geometry in integer millimetre coordinates, with bounded intersection/split work.
+- Cover the complete behavior with headless unit and integration tests.
 
 Acceptance criteria:
-- Geometry and topology invariants have focused unit tests.
-- Invalid edits leave simulation state unchanged.
-- Road graph updates are deterministic and bounded.
-- Presentation can rebuild road meshes from simulation state.
+- A three-arm junction produces exactly **4 nodes and 3 segments**.
+- A four-way crossing produces exactly **5 nodes and 4 segments**.
+- Applying the same ordered command sequence to equivalent initial networks produces identical nodes, segments, IDs, and outcomes.
+- A rejected command leaves `RoadNetwork` unchanged, including topology, IDs/allocators, and revision.
+- A valid road command can be applied while the simulation is paused; the simulation clock does not advance.
+- Removing a segment removes any endpoint node that becomes isolated, while nodes still used by other segments remain.
+- Tests run headlessly and do not require Bevy rendering, windowing, or presentation plugins.
+
+The canonical design and implementation contract is [Road System — M1a](design/road-system-m1a.md).
+
+### M1b — Road Presentation + Tool
+
+**Status: Blocked — depends on M1a acceptance**
+
+This stage may start only after M1a is Done and its acceptance criteria have passed.
+
+Scope:
+- Player camera controls.
+- A temporary ground/terrain surface for visual orientation.
+- Simple road meshes generated as a read-only projection of simulation state.
+- A Road Tool that translates mouse input to `WorldPos` and then submits a `RoadCommand` to the simulation.
+
+Constraints:
+- The tool must not directly mutate `RoadNetwork`.
+- Presentation reads simulation state and committed outcomes; it does not own road topology.
+- No M1b feature may be used as a substitute for missing M1a headless behavior.
+
+Acceptance criteria:
+- Camera input works without changing simulation state.
+- The temporary ground is presentation-only.
+- Road meshes can be rebuilt from authoritative road state.
+- The Road Tool performs only input-to-command translation and displays committed outcomes.
+- Invalid tool requests leave simulation state unchanged through the M1a Plan → Apply contract.
 
 ## Milestone 2 — Zoning and Buildings
 
