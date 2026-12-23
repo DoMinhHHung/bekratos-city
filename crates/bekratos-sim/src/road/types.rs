@@ -27,10 +27,6 @@ impl NodeId {
     pub const fn get(self) -> u64 {
         self.0
     }
-
-    pub(crate) const fn new(value: u64) -> Self {
-        Self(value)
-    }
 }
 
 /// Stable identifier for a road segment.
@@ -40,10 +36,6 @@ pub struct SegmentId(u64);
 impl SegmentId {
     pub const fn get(self) -> u64 {
         self.0
-    }
-
-    pub(crate) const fn new(value: u64) -> Self {
-        Self(value)
     }
 }
 
@@ -94,14 +86,6 @@ impl RoadNode {
 
     pub fn incident_segments(&self) -> &BTreeSet<SegmentId> {
         &self.incident_segments
-    }
-
-    pub(crate) fn connect_segment(&mut self, segment_id: SegmentId) {
-        self.incident_segments.insert(segment_id);
-    }
-
-    pub(crate) fn disconnect_segment(&mut self, segment_id: SegmentId) {
-        self.incident_segments.remove(&segment_id);
     }
 }
 
