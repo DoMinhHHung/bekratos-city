@@ -77,10 +77,16 @@ The road system follows the same strict boundary as every other authoritative si
 5. **Headless behavior is complete behavior.** Road construction, removal, snapping, splitting,
    crossing detection, and validation must work in simulation tests without a window or renderer.
 
-The road command boundary is independent of elapsed simulation time: queued road commands are
-processed deterministically in FIFO order even while the game is paused. Pausing prevents simulation
-time/advancement from progressing; it does not prevent the player from editing roads. Processing a
-road command while paused must not advance the simulation clock.
+The road command boundary is independent of simulation advancement. The simulation-owned
+`SimulationRunning` resource gates only `SimulationSet::Advance`; `ApplyCommands` and
+`Publish` remain active while paused. `SimulationClock` advances only inside `Advance`, so the
+authoritative simulation tick does not progress during a pause.
+
+Do not pause `Time<Virtual>` to implement the game pause: Bevy's `FixedUpdate` schedule follows
+virtual time, and pausing that clock stops the entire fixed schedule, including command processing.
+The game/UI layer writes `SimulationRunning` instead. Speed controls continue to use
+`Time<Virtual>::set_relative_speed` (for example 2x or 3x), which scales fixed-tick frequency
+without disabling the command boundary.
 
 See [M1a acceptance criteria](MILESTONES.md#m1a--road-simulation-headless) and the full
 [Road System — M1a design](design/road-system-m1a.md).
@@ -125,10 +131,15 @@ This makes the ordering contract effective even when a host application uses `Si
 without the game's `CorePlugin`. The set type is owned by `bekratos-sim` and re-exported through
 `core::schedule` for application compatibility.
 
-The initial 10 Hz rate is a **provisional default**, not a locked design decision. M1 must confirm
-the simulation tick rate and implement pause/speed controls in `core/time.rs` before road behavior
-relies on the final timing policy. The road command boundary must remain serviceable while paused;
-the implementation must not require a fixed-time advance merely to apply a player road edit.
+The initial 10 Hz rate is a **provisional default**, not a locked design decision. The game-time
+control boundary lives in `bekratos-sim`: `SimulationRunning` gates only `Advance`, and
+`SimulationClock` advances only when that phase runs. The game crate may write the running state
+but must not pause `Time<Virtual>`, because `FixedUpdate` follows virtual time. Keep virtual time
+running so command processing and publication remain available during pause.
+
+Speed changes continue to use `Time<Virtual>::set_relative_speed`; values such as 2.0 or 3.0
+scale the virtual clock and therefore the frequency of fixed ticks without disabling
+`ApplyCommands` or `Publish`.
 
 The order of plugins in an `add_plugins((...))` tuple describes application composition and plugin
 setup; it does **not** define the runtime execution order of the systems those plugins register.
