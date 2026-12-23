@@ -63,3 +63,18 @@ impl RoadNetwork {
         self.revision
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::RoadNetwork;
+
+    #[test]
+    fn new_network_has_empty_ordered_accessors() {
+        let network = RoadNetwork::default();
+
+        assert_eq!(network.nodes().count(), 0);
+        assert_eq!(network.segments().count(), 0);
+        assert_eq!(network.adjacency().count(), 0);
+        assert_eq!(network.revision(), 0);
+    }
+}
