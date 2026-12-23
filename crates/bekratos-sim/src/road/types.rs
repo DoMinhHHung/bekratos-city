@@ -5,6 +5,24 @@
 
 use std::collections::BTreeSet;
 
+/// Maximum absolute horizontal world coordinate in millimetres (±16 km).
+pub const MAP_LIMIT_MM: i32 = 16_000_000;
+/// Horizontal endpoint snap radius in millimetres (4 m).
+pub const SNAP_RADIUS_MM: i32 = 4_000;
+/// Minimum accepted straight segment length in millimetres (8 m).
+pub const MIN_SEGMENT_LENGTH_MM: u32 = 8_000;
+/// Maximum number of unique split points accepted for one command.
+pub const MAX_SPLITS_PER_COMMAND: u32 = 32;
+
+/// Canonical design-document name for the world bound.
+pub const ROAD_WORLD_BOUND_MM: i64 = i64::from(MAP_LIMIT_MM);
+/// Canonical design-document name for the snap radius.
+pub const ROAD_SNAP_DISTANCE_MM: i64 = i64::from(SNAP_RADIUS_MM);
+/// Canonical design-document name for the minimum segment length.
+pub const ROAD_MIN_SEGMENT_LENGTH_MM: i64 = MIN_SEGMENT_LENGTH_MM as i64;
+/// Canonical design-document name for the split limit.
+pub const ROAD_MAX_SPLITS_PER_COMMAND: usize = MAX_SPLITS_PER_COMMAND as usize;
+
 /// World position in millimetres. The y-axis is height; M1 accepts only y = 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WorldPos {
