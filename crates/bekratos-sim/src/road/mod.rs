@@ -49,14 +49,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(RoadPlugin);
 
-        assert_eq!(
-            app.world().resource::<Messages<RoadCommand>>().len(),
-            0
-        );
-        assert_eq!(
-            app.world().resource::<Messages<RoadOutcome>>().len(),
-            0
-        );
+        assert_eq!(app.world().resource::<Messages<RoadCommand>>().len(), 0);
+        assert_eq!(app.world().resource::<Messages<RoadOutcome>>().len(), 0);
 
         app.world_mut().write_message(RoadCommand::BuildStraight {
             start: WorldPos::new(0, 0, 0),
@@ -65,13 +59,7 @@ mod tests {
         });
         app.world_mut().write_message(RoadOutcome::default());
 
-        assert_eq!(
-            app.world().resource::<Messages<RoadCommand>>().len(),
-            1
-        );
-        assert_eq!(
-            app.world().resource::<Messages<RoadOutcome>>().len(),
-            1
-        );
+        assert_eq!(app.world().resource::<Messages<RoadCommand>>().len(), 1);
+        assert_eq!(app.world().resource::<Messages<RoadOutcome>>().len(), 1);
     }
 }
