@@ -32,7 +32,7 @@ mod tests {
     use bevy_app::App;
     use bevy_ecs::message::Messages;
 
-    use super::{RoadCommand, RoadNetwork, RoadOutcome, RoadPlugin};
+    use super::{RoadCommand, RoadNetwork, RoadOutcome, RoadPlugin, RoadTypeId, WorldPos};
 
     #[test]
     fn plugin_registers_network_and_road_messages() {
@@ -56,6 +56,22 @@ mod tests {
         assert_eq!(
             app.world().resource::<Messages<RoadOutcome>>().len(),
             0
+        );
+
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            start: WorldPos::new(0, 0, 0),
+            end: WorldPos::new(8_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().write_message(RoadOutcome::default());
+
+        assert_eq!(
+            app.world().resource::<Messages<RoadCommand>>().len(),
+            1
+        );
+        assert_eq!(
+            app.world().resource::<Messages<RoadOutcome>>().len(),
+            1
         );
     }
 }
