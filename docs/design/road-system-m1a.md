@@ -68,10 +68,16 @@ Rules:
   Never convert authoritative positions to floating point for snapping, topology, or validation.
 
 ```rust
-pub const ROAD_SNAP_DISTANCE_MM: i64 = 4_000;
-pub const ROAD_MIN_SEGMENT_LENGTH_MM: i64 = 8_000;
-pub const ROAD_MAX_SPLITS_PER_COMMAND: usize = 32;
-pub const ROAD_WORLD_BOUND_MM: i64 = 16_000_000;
+pub const MAP_LIMIT_MM: i32 = 16_000_000;
+pub const SNAP_RADIUS_MM: i32 = 4_000;
+pub const MIN_SEGMENT_LENGTH_MM: u32 = 8_000;
+pub const MAX_SPLITS_PER_COMMAND: u32 = 32;
+
+// Descriptive aliases used throughout the design contract.
+pub const ROAD_WORLD_BOUND_MM: i64 = MAP_LIMIT_MM as i64;
+pub const ROAD_SNAP_DISTANCE_MM: i64 = SNAP_RADIUS_MM as i64;
+pub const ROAD_MIN_SEGMENT_LENGTH_MM: i64 = MIN_SEGMENT_LENGTH_MM as i64;
+pub const ROAD_MAX_SPLITS_PER_COMMAND: usize = MAX_SPLITS_PER_COMMAND as usize;
 ```
 
 The minimum length is evaluated in the horizontal `x/z` plane. Since M1 requires `y == 0`, no
@@ -178,9 +184,10 @@ allocation. Its maps and allocator/revision state are private. No caller may mut
 collections directly.
 
 ```rust
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use bevy_ecs::prelude::Resource;
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Resource)]
 pub struct RoadNetwork {
     nodes: BTreeMap<NodeId, RoadNode>,
     segments: BTreeMap<SegmentId, RoadSegment>,
@@ -198,6 +205,7 @@ impl RoadNetwork {
     pub fn segment(&self, id: SegmentId) -> Option<&RoadSegment>;
     pub fn nodes(&self) -> impl Iterator<Item = &RoadNode>;
     pub fn segments(&self) -> impl Iterator<Item = &RoadSegment>;
+    pub fn adjacency(&self) -> impl Iterator<Item = (NodeId, &BTreeSet<SegmentId>)>;
     pub fn revision(&self) -> u64;
 }
 ```
@@ -226,7 +234,7 @@ set becomes empty is removed from `nodes`. Nodes that still connect to another s
 Commands describe requested changes; they are not state mutations.
 
 ```rust
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoadCommand {
     BuildStraight {
         start: WorldPos,
@@ -248,7 +256,7 @@ Only successfully applied commands publish outcomes. The outcome describes commi
 contains IDs, not renderer entities.
 
 ```rust
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Message, Debug, Clone, PartialEq, Eq, Default)]
 pub struct RoadOutcome {
     pub created_nodes: Vec<NodeId>,
     pub created_segments: Vec<SegmentId>,
@@ -446,17 +454,39 @@ result is proven to fit the `WorldPos` `i64` range.
 
 ## 10. Pause behavior
 
-Road edits are player commands, not elapsed-time simulation. Pausing stops time advancement and
-time-dependent simulation work, but it must not disable the road command boundary.
+Pausing freezes authoritative simulation advancement without stopping the fixed schedule that
+services commands. The pause state belongs to `bekratos-sim`:
 
-- The road command queue is explicit and FIFO.
-- The command drain/Plan → Apply boundary remains serviceable while paused.
-- A successful edit while paused changes `RoadNetwork` and publishes its `RoadOutcome`.
-- The fixed simulation clock/tick count does not advance because a road command was applied.
-- No render-frame timing, wall-clock delta, or entity iteration order may affect the edit result.
+```rust
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SimulationRunning {
+    running: bool,
+}
 
-Headless tests must verify that the same command can be applied with the simulation running and
-paused, and that the final road state is identical.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SimulationClock {
+    tick: u64,
+}
+```
+
+- `SimulationSet::Advance` is guarded by `SimulationRunning`; when false, its systems do not run.
+- `SimulationSet::ApplyCommands` and `SimulationSet::Publish` remain enabled while paused.
+- The simulation-owned `SimulationClock` advances only inside `Advance`, so its tick count does
+  not change while paused.
+- **Do not call `Time<Virtual>::pause()` to pause the simulation.** Bevy's `FixedUpdate` follows
+  virtual time; pausing that clock stops the entire fixed schedule and would prevent command
+  handling. Keep virtual time unpaused and use `SimulationRunning` for the pause gate.
+- Speed controls continue to use `Time<Virtual>::set_relative_speed(2.0)` or
+  `set_relative_speed(3.0)`. Relative speed changes the fixed tick frequency while preserving
+  the command pipeline.
+- No render-frame timing, wall-clock delta, or entity spawn order may affect authoritative state.
+
+PR1 registers the road message buffers but deliberately adds no command consumer. A later PR adds
+the FIFO command-processing system to `ApplyCommands`; that system must remain active while
+paused.
+
+Headless tests verify that `Advance` and `SimulationClock` stop while paused, while the command
+and publish phases remain serviceable.
 
 ## 11. M1a measurable acceptance criteria
 
@@ -484,11 +514,14 @@ and include only its stated simulation scope plus tests/docs needed for that sco
 
 - Add `WorldPos`, strongly typed IDs, `RoadGeometry::Straight`, `RoadNode`, `RoadSegment`,
   `RoadNetwork`, `RoadCommand`, `RoadOutcome`, and `RoadError` in `bekratos-sim`.
-- Keep `RoadNetwork` collections and allocators private; expose read-only getters.
-- Establish explicit FIFO road-command dispatch and Plan/Apply API types.
-- Ensure command dispatch can run while paused without advancing the simulation clock.
-- Add headless tests for type/network invariants, empty network access, command ordering, and paused
-  command processing. No visual road behavior is included yet.
+- Keep `RoadNetwork` collections, adjacency, and allocators private; expose read-only getters.
+- Register the `RoadCommand` and `RoadOutcome` message buffers. Do not add a command reader,
+  dispatcher, planner, or applier in this PR.
+- Add simulation-owned `SimulationRunning` and `SimulationClock` resources. Gate only
+  `SimulationSet::Advance`; keep the fixed schedule and command boundary active while paused.
+- Preserve 2x/3x speed through `Time<Virtual>::set_relative_speed`; do not pause virtual time.
+- Add headless tests for type/network invariants, empty network access, message registration, and
+  pause phase gating. No road build/remove behavior or visual behavior is included yet.
 
 ### PR2 — Straight build and remove
 
