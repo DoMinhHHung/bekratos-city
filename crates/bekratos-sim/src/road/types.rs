@@ -15,9 +15,9 @@ pub const MIN_SEGMENT_LENGTH_MM: u32 = 8_000;
 pub const MAX_SPLITS_PER_COMMAND: u32 = 32;
 
 /// Canonical design-document name for the world bound.
-pub const ROAD_WORLD_BOUND_MM: i64 = i64::from(MAP_LIMIT_MM);
+pub const ROAD_WORLD_BOUND_MM: i64 = MAP_LIMIT_MM as i64;
 /// Canonical design-document name for the snap radius.
-pub const ROAD_SNAP_DISTANCE_MM: i64 = i64::from(SNAP_RADIUS_MM);
+pub const ROAD_SNAP_DISTANCE_MM: i64 = SNAP_RADIUS_MM as i64;
 /// Canonical design-document name for the minimum segment length.
 pub const ROAD_MIN_SEGMENT_LENGTH_MM: i64 = MIN_SEGMENT_LENGTH_MM as i64;
 /// Canonical design-document name for the split limit.
