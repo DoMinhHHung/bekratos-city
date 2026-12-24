@@ -21,7 +21,8 @@ behind their owning milestones.
 
 The codebase is organized around four layers:
 
-- **Core** — application game-time controls (pause/speed), persistence boundaries, and communication contracts. World tiles and chunks will be owned by `bekratos-sim` when introduced in M2.
+- **Core** — application game-time controls (pause/speed), persistence boundaries, and communication
+  contracts. World tiles and chunks will be owned by `bekratos-sim` when introduced in M2.
 - **Simulation** — authoritative city state, deterministic domain rules, and fixed-tick scheduling in the independent `bekratos-sim` crate.
 - **Presentation** — render entities, meshes, materials, animation, and visual effects derived from simulation state.
 - **UI** — HUD, player tools, and information panels that submit intent and display outcomes.
