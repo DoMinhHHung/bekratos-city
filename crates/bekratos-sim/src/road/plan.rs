@@ -9,7 +9,7 @@ use super::geometry::{
     projection_within_radius, segments_intersect, squared_distance,
 };
 use super::messages::{
-    RoadCommand, RoadCommandId, RoadCommandResult, RoadError, RoadOutcome,
+    RoadCommand, RoadCommandResult, RoadError, RoadOutcome,
 };
 use super::network::RoadNetwork;
 use super::types::{
@@ -348,7 +348,7 @@ fn validate_input_position(position: WorldPos) -> Result<(), RoadError> {
 
 fn allocate_node_id(next_id: &mut u64) -> Result<NodeId, RoadError> {
     let allocated = *next_id;
-    *next_id = next_id.checked_add(1).ok_or(RoadError::InvalidIntersection)?;
+    *next_id = (*next_id).checked_add(1).ok_or(RoadError::InvalidIntersection)?;
     Ok(NodeId::new(allocated))
 }
 
@@ -379,7 +379,7 @@ pub(super) fn process_road_commands(
 mod tests {
     use super::{RoadNetwork, RoadPlan};
     use crate::road::geometry::{
-        point_on_segment, positive_collinear_overlap, segments_intersect, squared_distance,
+        positive_collinear_overlap, segments_intersect, squared_distance,
     };
     use crate::road::messages::{RoadCommand, RoadCommandId, RoadError, RoadOutcome};
     use crate::road::types::{
@@ -407,7 +407,9 @@ mod tests {
         id: u64,
     ) -> Result<RoadOutcome, RoadError> {
         let plan = network.plan(command(start, end, id))?;
-        network.apply(plan)
+        let outcome = network.apply(plan)?;
+        assert_invariants(network);
+        Ok(outcome)
     }
 
     fn remove(network: &mut RoadNetwork, segment_id: SegmentId) -> Result<RoadOutcome, RoadError> {
@@ -415,7 +417,9 @@ mod tests {
             id: RoadCommandId::new(500),
             segment_id,
         })?;
-        network.apply(plan)
+        let outcome = network.apply(plan)?;
+        assert_invariants(network);
+        Ok(outcome)
     }
 
     fn assert_invariants(network: &RoadNetwork) {
@@ -643,8 +647,14 @@ mod tests {
         assert_rejected_unchanged(&mut t_junction, p(10_000, 0), p(10_000, 10_000), RoadError::InvalidIntersection);
 
         let mut pass_through = RoadNetwork::default();
-        build(&mut pass_through, p(0, 0), p(20_000, 0), 1).unwrap();
-        assert_rejected_unchanged(&mut pass_through, p(10_000, -10_000), p(10_000, 10_000), RoadError::InvalidIntersection);
+        build(&mut pass_through, p(0, 0), p(10_000, 0), 1).unwrap();
+        build(&mut pass_through, p(10_000, 0), p(20_000, 0), 2).unwrap();
+        assert_rejected_unchanged(
+            &mut pass_through,
+            p(10_000, -10_000),
+            p(10_000, 10_000),
+            RoadError::InvalidIntersection,
+        );
     }
 
     #[test]
