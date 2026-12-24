@@ -9,7 +9,7 @@ pub mod messages;
 pub mod network;
 pub mod types;
 
-pub use messages::{RoadCommand, RoadError, RoadOutcome};
+pub use messages::{RoadCommand, RoadCommandResult, RoadError, RoadOutcome};
 pub use network::RoadNetwork;
 pub use types::{NodeId, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos};
 
@@ -23,7 +23,7 @@ impl Plugin for RoadPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RoadNetwork>()
             .add_message::<RoadCommand>()
-            .add_message::<RoadOutcome>();
+            .add_message::<RoadCommandResult>();
     }
 }
 
@@ -32,7 +32,10 @@ mod tests {
     use bevy_app::App;
     use bevy_ecs::message::Messages;
 
-    use super::{RoadCommand, RoadNetwork, RoadOutcome, RoadPlugin, RoadTypeId, WorldPos};
+    use super::{
+        RoadCommand, RoadCommandResult, RoadError, RoadNetwork, RoadOutcome, RoadPlugin,
+        RoadTypeId, WorldPos,
+    };
 
     #[test]
     fn plugin_registers_network_and_road_messages() {
@@ -41,7 +44,10 @@ mod tests {
 
         assert!(app.world().contains_resource::<RoadNetwork>());
         assert!(app.world().contains_resource::<Messages<RoadCommand>>());
-        assert!(app.world().contains_resource::<Messages<RoadOutcome>>());
+        assert!(
+            app.world()
+                .contains_resource::<Messages<RoadCommandResult>>()
+        );
     }
 
     #[test]
@@ -50,16 +56,33 @@ mod tests {
         app.add_plugins(RoadPlugin);
 
         assert_eq!(app.world().resource::<Messages<RoadCommand>>().len(), 0);
-        assert_eq!(app.world().resource::<Messages<RoadOutcome>>().len(), 0);
+        assert_eq!(
+            app.world()
+                .resource::<Messages<RoadCommandResult>>()
+                .len(),
+            0
+        );
 
         app.world_mut().write_message(RoadCommand::BuildStraight {
             start: WorldPos::new(0, 0, 0),
             end: WorldPos::new(8_000, 0, 0),
             road_type: RoadTypeId::new(1),
         });
-        app.world_mut().write_message(RoadOutcome::default());
+        app.world_mut().write_message(RoadCommandResult {
+            command: RoadCommand::BuildStraight {
+                start: WorldPos::new(0, 0, 0),
+                end: WorldPos::new(8_000, 0, 0),
+                road_type: RoadTypeId::new(1),
+            },
+            result: Ok(RoadOutcome::default()),
+        });
 
         assert_eq!(app.world().resource::<Messages<RoadCommand>>().len(), 1);
-        assert_eq!(app.world().resource::<Messages<RoadOutcome>>().len(), 1);
+        assert_eq!(
+            app.world()
+                .resource::<Messages<RoadCommandResult>>()
+                .len(),
+            1
+        );
     }
 }
