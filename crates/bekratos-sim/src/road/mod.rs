@@ -13,7 +13,7 @@ pub use messages::{RoadCommand, RoadCommandResult, RoadError, RoadOutcome};
 pub use network::RoadNetwork;
 pub use types::{NodeId, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos};
 
-/// Registers road state and the typed command/outcome message buffers.
+/// Registers road state and the typed command/result message buffers.
 ///
 /// PR1 intentionally registers contracts only. Command validation and mutation are implemented
 /// by later road-system PRs.
@@ -63,17 +63,14 @@ mod tests {
             0
         );
 
-        app.world_mut().write_message(RoadCommand::BuildStraight {
+        let command = RoadCommand::BuildStraight {
             start: WorldPos::new(0, 0, 0),
             end: WorldPos::new(8_000, 0, 0),
             road_type: RoadTypeId::new(1),
-        });
+        };
+        app.world_mut().write_message(command);
         app.world_mut().write_message(RoadCommandResult {
-            command: RoadCommand::BuildStraight {
-                start: WorldPos::new(0, 0, 0),
-                end: WorldPos::new(8_000, 0, 0),
-                road_type: RoadTypeId::new(1),
-            },
+            command,
             result: Ok(RoadOutcome::default()),
         });
 
