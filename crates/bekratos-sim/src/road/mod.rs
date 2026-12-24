@@ -58,7 +58,7 @@ mod tests {
 
     use super::{
         RoadCommand, RoadCommandId, RoadCommandResult, RoadNetwork, RoadOutcome, RoadPlugin,
-        RoadTypeId, WorldPos,
+        NodeId, RoadTypeId, SegmentId, WorldPos,
     };
     use crate::SimulationPlugin;
 
@@ -132,6 +132,10 @@ mod tests {
             end: WorldPos::new(16_000, 0, 0),
             road_type: RoadTypeId::new(1),
         });
+        writer.write(RoadCommand::RemoveSegment {
+            id: RoadCommandId::new(14),
+            segment_id: SegmentId::new(1),
+        });
     }
 
     fn capture_results(
@@ -164,17 +168,26 @@ mod tests {
 
         assert_eq!(app.world().resource::<SimulationClock>().tick(), 1);
         let captured = &app.world().resource::<CapturedResults>().0;
-        assert_eq!(captured.len(), 3);
+        assert_eq!(captured.len(), 4);
         assert_eq!(captured[0].command_id.get(), 11);
         assert_eq!(captured[1].command_id.get(), 12);
         assert_eq!(captured[2].command_id.get(), 13);
+        assert_eq!(captured[3].command_id.get(), 14);
         assert!(captured[0].result.is_ok());
         assert!(captured[1].result.is_ok());
         assert_eq!(captured[2].result, Err(super::RoadError::Overlapping));
+        assert_eq!(
+            captured[3].result,
+            Ok(RoadOutcome {
+                removed_segments: vec![SegmentId::new(1)],
+                removed_nodes: vec![NodeId::new(1)],
+                ..RoadOutcome::default()
+            })
+        );
 
         let network = app.world().resource::<RoadNetwork>();
-        assert_eq!(network.nodes().count(), 3);
-        assert_eq!(network.segments().count(), 2);
+        assert_eq!(network.nodes().count(), 2);
+        assert_eq!(network.segments().count(), 1);
         super::plan::tests::assert_invariants(network);
     }
 
