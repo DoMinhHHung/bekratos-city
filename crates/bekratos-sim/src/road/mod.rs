@@ -33,7 +33,7 @@ mod tests {
     use bevy_ecs::message::Messages;
 
     use super::{
-        RoadCommand, RoadCommandResult, RoadError, RoadNetwork, RoadOutcome, RoadPlugin,
+        RoadCommand, RoadCommandResult, RoadNetwork, RoadOutcome, RoadPlugin,
         RoadTypeId, WorldPos,
     };
 
