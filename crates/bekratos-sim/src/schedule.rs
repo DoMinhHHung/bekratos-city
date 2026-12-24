@@ -6,7 +6,7 @@
 
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::{Res, ResMut, Resource};
-use bevy_ecs::schedule::{IntoScheduleConfigs, LogLevel, ScheduleBuildSettings, SystemSet};
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_time::{Fixed, Time};
 
 /// Provisional simulation tick rate. The project owner must confirm this value before M1 locks
