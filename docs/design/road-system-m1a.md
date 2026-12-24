@@ -224,23 +224,45 @@ set becomes empty is removed from `nodes`. Nodes that still connect to another s
 
 ## 6. Commands, outcomes, and errors
 
-### 6.1 `RoadCommand`
+### 6.1 `RoadCommandId` and `RoadCommand`
 
-Commands describe requested changes; they are not state mutations.
+Commands describe requested changes; they are not state mutations. Each command carries a
+caller-assigned `RoadCommandId` so its response can be correlated independently of processing
+order.
 
 ```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RoadCommandId(u64);
+
+impl RoadCommandId {
+    pub const fn new(value: u64) -> Self;
+        Self(value)
+    }
+
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoadCommand {
     BuildStraight {
+        id: RoadCommandId,
         start: WorldPos,
         end: WorldPos,
         road_type: RoadTypeId,
     },
     RemoveSegment {
+        id: RoadCommandId,
         segment_id: SegmentId,
     },
 }
 ```
+
+The caller assigns IDs that are unique within the shared road-command stream while their results
+may still be observed. Multiple producers sharing that stream must coordinate ID allocation to
+avoid collisions. Match every response by `RoadCommandId`; never infer request/response pairing
+from FIFO position or message order.
 
 M1a deliberately exposes only straight-road construction and segment removal. Later commands
 (e.g. road upgrade or multi-segment drawing) require a separate design decision.
@@ -293,13 +315,14 @@ pub enum RoadError {
 
 ### 6.4 `RoadCommandResult`
 
-Every consumed `RoadCommand` produces **exactly one** `RoadCommandResult` message. The original
-command is included so callers can correlate the result without relying on message timing or order.
+Every consumed `RoadCommand` produces **exactly one** `RoadCommandResult` message carrying the
+request's `command_id`. This ID is the only request/response correlation key. The result does not
+repeat the command payload; callers that need it for diagnostics retain their original request.
 
 ```rust
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
 pub struct RoadCommandResult {
-    pub command: RoadCommand,
+    pub command_id: RoadCommandId,
     pub result: Result<RoadOutcome, RoadError>,
 }
 ```
@@ -361,15 +384,18 @@ operations.
 For every consumed command, the later command-processing system publishes exactly one
 `RoadCommandResult`:
 
-- Successful Plan + Apply produces `RoadCommandResult { command, result: Ok(outcome) }`.
-- A Plan or Apply error produces `RoadCommandResult { command, result: Err(error) }`.
+- Successful Plan + Apply produces
+  `RoadCommandResult { command_id: command.id(), result: Ok(outcome) }`.
+- A Plan or Apply error produces
+  `RoadCommandResult { command_id: command.id(), result: Err(error) }`.
 - An `Err` result leaves the whole `RoadNetwork` byte-for-byte equivalent at the domain level:
   nodes, segments, adjacency, allocators, and revision are unchanged.
 - No success outcome is published separately from the command result.
 
-The simulation command queue is FIFO. Planning is read-only and Apply commits only a validated,
-non-stale plan. PR1 defines the types and message boundary only; it does not add a dispatcher,
-planner, or applier.
+The simulation command queue is FIFO for deterministic processing order only. FIFO position is not
+used to correlate a response with a request; producers match results by `command_id`. Planning is
+read-only and Apply commits only a validated, non-stale plan. PR1 defines the types and message
+boundary only; it does not add a dispatcher, planner, or applier.
 
 ## 8. Geometry and topology behavior
 
@@ -517,8 +543,11 @@ pub struct SimulationClock {
 
 - `SimulationSet::Advance` is guarded by `SimulationRunning`; when false, its systems do not run.
 - `SimulationSet::ApplyCommands` and `SimulationSet::Publish` remain enabled while paused.
-- The simulation-owned `SimulationClock` advances only inside `Advance`, so its tick count does
-  not change while paused.
+- The `advance_simulation_clock` system runs after `SimulationSet::ApplyCommands` and before
+  `SimulationSet::Advance`, and runs only when `SimulationRunning == true`.
+- Systems assigned to `SimulationSet::Advance` observe the tick already incremented for that
+  fixed frame. When paused, neither `Advance` nor the clock-update system runs; command handling
+  and publication remain available.
 - **Do not call `Time<Virtual>::pause()` to pause the simulation.** Bevy's `FixedUpdate` follows
   virtual time; pausing that clock stops the entire fixed schedule and would prevent command
   handling. Keep virtual time unpaused and use `SimulationRunning` for the pause gate.
@@ -542,9 +571,10 @@ All criteria below are required before M1a can be marked Done:
 2. A four-way crossing produces exactly **5 nodes and 4 segments**.
 3. The same initial network plus the same ordered command sequence produces identical nodes,
    segments, stable IDs, adjacency, and outcomes.
-4. Every consumed command produces exactly one `RoadCommandResult`; an `Err` result leaves the
-   entire `RoadNetwork` unchanged, including node/segment maps, adjacency sets, next-ID allocators,
-   and revision.
+4. Every consumed command produces exactly one `RoadCommandResult`; callers distinguish commands
+   with identical payloads by `command_id`, not FIFO position. An `Err` result leaves the entire
+   `RoadNetwork` unchanged, including node/segment maps, adjacency sets, next-ID allocators, and
+   revision.
 5. A valid road build command can be applied while paused, without advancing the simulation clock.
 6. Removing a segment deletes each endpoint node that becomes isolated and preserves endpoint nodes
    that still have incident segments.
@@ -565,12 +595,13 @@ and include only its stated simulation scope plus tests/docs needed for that sco
 
 ### PR1 — Types + pause command boundary
 
-- Add `WorldPos`, strongly typed IDs, `RoadGeometry::Straight`, `RoadNode`, `RoadSegment`,
-  `RoadNetwork`, `RoadCommand`, `RoadOutcome`, `RoadCommandResult`, and `RoadError` in
-  `bekratos-sim`.
+- Add `WorldPos`, strongly typed IDs including `RoadCommandId`, `RoadGeometry::Straight`,
+  `RoadNode`, `RoadSegment`, `RoadNetwork`, `RoadCommand`, `RoadOutcome`,
+  `RoadCommandResult`, and `RoadError` in `bekratos-sim`.
 - Keep `RoadNetwork` collections, adjacency, and allocators private; expose read-only getters.
-- Register `RoadCommand` and `RoadCommandResult` message buffers. `RoadOutcome` is a plain
-  payload, not a message. Do not add a command reader, dispatcher, planner, or applier in PR1.
+- Register `RoadCommand` and `RoadCommandResult` message buffers. Correlate each result through
+  `RoadCommandId`, never FIFO position. `RoadOutcome` is a plain payload, not a message. Do not
+  add a command reader, dispatcher, planner, or applier in PR1.
 - Add simulation-owned `SimulationRunning` and `SimulationClock` resources. Gate only
   `SimulationSet::Advance`; keep the fixed schedule and command boundary active while paused.
 - Preserve 2x/3x speed through `Time<Virtual>::set_relative_speed`; do not pause virtual time.

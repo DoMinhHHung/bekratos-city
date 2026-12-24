@@ -28,8 +28,8 @@ stable integration path. This crate owns domain data, validation, deterministic 
 and consequences of player or AI commands.
 
 For roads, that ownership includes `WorldPos`, `NodeId`, `SegmentId`, `RoadTypeId`,
-`RoadGeometry`, `RoadNode`, `RoadSegment`, `RoadNetwork`, `RoadCommand`,
-`RoadCommandResult`, `RoadOutcome`, and `RoadError`. The canonical M1a contract is documented in
+`RoadCommandId`, `RoadGeometry`, `RoadNode`, `RoadSegment`, `RoadNetwork`,
+`RoadCommand`, `RoadCommandResult`, `RoadOutcome`, and `RoadError`. The canonical M1a contract is documented in
 [Road System — M1a](design/road-system-m1a.md).
 
 The simulation crate may depend only on Bevy's `bevy_app`, `bevy_ecs`, and `bevy_time`
@@ -54,7 +54,9 @@ player input into explicit intents or typed simulation commands and displays pub
 outcomes. It must not directly mutate authoritative simulation data.
 
 For road editing, the UI/Road Tool translates mouse input into a `WorldPos` and submits a
-`RoadCommand`. It does not own road IDs, topology, validation, or state mutation.
+`RoadCommand` with a caller-assigned `RoadCommandId`. The caller matches its response by
+`RoadCommandResult.command_id`, never by FIFO position or message order. It does not own road
+topology, validation, or state mutation.
 
 ### Data assets
 
@@ -73,9 +75,11 @@ The road system follows the same strict boundary as every other authoritative si
 3. **Simulation plans and applies.** The simulation validates a command against an immutable view
    of the current network, produces a plan, and commits that plan only after validation succeeds.
    A rejected or stale plan leaves the network unchanged.
-4. **One result per command.** Each consumed `RoadCommand` produces exactly one
-   `RoadCommandResult` carrying either `Ok(RoadOutcome)` or `Err(RoadError)`. A rejected
-   command leaves the complete `RoadNetwork` unchanged.
+4. **One correlated result per command.** Each consumed `RoadCommand` produces exactly one
+   `RoadCommandResult` carrying the same `command_id` and either `Ok(RoadOutcome)` or
+   `Err(RoadError)`. Callers correlate requests and responses only by `RoadCommandId`; FIFO
+   processing order is not a response-correlation contract. A rejected command leaves the
+   complete `RoadNetwork` unchanged.
 5. **Presentation reads outcomes and state.** Presentation reads committed `RoadCommandResult`
    messages and read-only road state to project meshes. `RoadOutcome` is only the success payload,
    not a separate message. Presentation does not decide whether an edit is valid.
@@ -84,8 +88,10 @@ The road system follows the same strict boundary as every other authoritative si
 
 The road command boundary is independent of simulation advancement. The simulation-owned
 `SimulationRunning` resource gates only `SimulationSet::Advance`; `ApplyCommands` and
-`Publish` remain active while paused. `SimulationClock` advances only inside `Advance`, so the
-authoritative simulation tick does not progress during a pause.
+`Publish` remain active while paused. The `advance_simulation_clock` system runs after
+`SimulationSet::ApplyCommands` and before `SimulationSet::Advance`, and only when
+`SimulationRunning == true`. Systems in `Advance` therefore observe the tick already incremented
+for that fixed frame; the clock does not progress while paused.
 
 Do not pause `Time<Virtual>` to implement the game pause: Bevy's `FixedUpdate` schedule follows
 virtual time, and pausing that clock stops the entire fixed schedule, including command processing.
@@ -137,10 +143,11 @@ without the game's `CorePlugin`. The set type is owned by `bekratos-sim` and re-
 `core::schedule` for application compatibility.
 
 The initial 10 Hz rate is a **provisional default**, not a locked design decision. The game-time
-control boundary lives in `bekratos-sim`: `SimulationRunning` gates only `Advance`, and
-`SimulationClock` advances only when that phase runs. The game crate may write the running state
-but must not pause `Time<Virtual>`, because `FixedUpdate` follows virtual time. Keep virtual time
-running so command processing and publication remain available during pause.
+control boundary lives in `bekratos-sim`: `advance_simulation_clock` is ordered after
+`ApplyCommands` and before `Advance`, and runs only when `SimulationRunning == true`. Systems in
+`Advance` see the incremented tick for that fixed frame. The game crate may write the running
+state but must not pause `Time<Virtual>`, because `FixedUpdate` follows virtual time. Keep
+virtual time running so command processing and publication remain available during pause.
 
 Speed changes continue to use `Time<Virtual>::set_relative_speed`; values such as 2.0 or 3.0
 scale the virtual clock and therefore the frequency of fixed ticks without disabling
