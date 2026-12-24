@@ -33,8 +33,7 @@ mod tests {
     use bevy_ecs::message::Messages;
 
     use super::{
-        RoadCommand, RoadCommandResult, RoadNetwork, RoadOutcome, RoadPlugin,
-        RoadTypeId, WorldPos,
+        RoadCommand, RoadCommandResult, RoadNetwork, RoadOutcome, RoadPlugin, RoadTypeId, WorldPos,
     };
 
     #[test]
@@ -57,9 +56,7 @@ mod tests {
 
         assert_eq!(app.world().resource::<Messages<RoadCommand>>().len(), 0);
         assert_eq!(
-            app.world()
-                .resource::<Messages<RoadCommandResult>>()
-                .len(),
+            app.world().resource::<Messages<RoadCommandResult>>().len(),
             0
         );
 
@@ -76,9 +73,7 @@ mod tests {
 
         assert_eq!(app.world().resource::<Messages<RoadCommand>>().len(), 1);
         assert_eq!(
-            app.world()
-                .resource::<Messages<RoadCommandResult>>()
-                .len(),
+            app.world().resource::<Messages<RoadCommandResult>>().len(),
             1
         );
     }

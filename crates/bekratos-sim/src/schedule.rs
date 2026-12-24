@@ -129,10 +129,7 @@ mod tests {
     #[derive(Resource, Default)]
     struct ObservedTick(Option<u64>);
 
-    fn observe_simulation_clock(
-        clock: Res<SimulationClock>,
-        mut observed: ResMut<ObservedTick>,
-    ) {
+    fn observe_simulation_clock(clock: Res<SimulationClock>, mut observed: ResMut<ObservedTick>) {
         observed.0 = Some(clock.tick());
     }
 
