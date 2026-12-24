@@ -738,6 +738,7 @@ pub(super) mod tests {
         let before = network.clone();
         assert_eq!(remove(&mut network, SegmentId::new(99)), Err(RoadError::SegmentNotFound));
         assert_eq!(network, before);
+        assert_invariants(&network);
     }
 
     #[test]
