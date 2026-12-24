@@ -96,8 +96,9 @@ impl RoadNetwork {
         if start.node_id.is_some() && start.node_id == end.node_id {
             return Err(RoadError::TooShort);
         }
-        if squared_distance(start.position, end.position)
-            < i128::from(ROAD_MIN_SEGMENT_LENGTH_MM).pow(2)
+        let minimum_length_squared = i128::from(ROAD_MIN_SEGMENT_LENGTH_MM).pow(2);
+        if squared_distance(start_input, end_input) < minimum_length_squared
+            || squared_distance(start.position, end.position) < minimum_length_squared
         {
             return Err(RoadError::TooShort);
         }
@@ -610,6 +611,18 @@ pub(super) mod tests {
         let outside = build(&mut separate, p(20_000, 4_001), p(28_000, 4_001), 2).unwrap();
         assert_eq!(outside.created_nodes, vec![NodeId::new(3), NodeId::new(4)]);
         assert_invariants(&separate);
+    }
+
+    #[test]
+    fn requested_length_is_checked_before_snapping_can_stretch_the_segment() {
+        let (mut network, _, _, _) = two_node_road();
+        build(&mut network, p(20_000, 0), p(32_000, 0), 2).unwrap();
+        assert_rejected_unchanged(
+            &mut network,
+            p(3_000, 0),
+            p(9_000, 0),
+            RoadError::TooShort,
+        );
     }
 
     #[test]
