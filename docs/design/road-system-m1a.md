@@ -223,8 +223,9 @@ Invariants after every successful Apply:
 5. No pair of segments has a positive-length collinear overlap.
 6. Every position is inside the map bounds and has `y == 0`.
 7. IDs are unique, monotonic, and never reused.
-8. Two segments may intersect or touch only at a shared topological node referenced by both
-   segments. They must not cross, overlap, or touch at any other point.
+8. The only permitted intersection or touch between two segments is a shared endpoint node
+   referenced by both segments. A geometric crossing, positive-length overlap, or touch anywhere
+   else is invalid.
 
 Removing a segment removes it from both endpoint adjacency sets. Any endpoint node whose incident
 set becomes empty is removed from `nodes`. Nodes that still connect to another segment remain.
@@ -357,6 +358,7 @@ state changes.
 pub struct RoadPlan {
     // All fields are private. A plan can only be created by RoadNetwork::plan.
     base_revision: u64,
+    next_revision: u64,
     node_upserts: Vec<RoadNode>,
     segment_upserts: Vec<RoadSegment>,
     removed_segments: Vec<SegmentId>,
@@ -372,18 +374,19 @@ impl RoadNetwork {
 }
 ```
 
-The signatures above describe the implementation contract; PR1 defines the types only. plan is
-public and read-only. apply is pub(crate) so code outside bekratos-sim cannot obtain
-ResMut<RoadNetwork> and mutate authoritative topology directly.
+The signatures above describe the implementation contract; PR1 defined the types only. `plan` is
+public and read-only. `apply` is `pub(crate)`, so code outside `bekratos-sim` cannot obtain
+`ResMut<RoadNetwork>` and mutate authoritative topology directly.
 
 ### Plan
 
 - Reads the current `RoadNetwork` without mutating it.
-- Validates in this exact error precedence: bounds/y -> node snapping -> TooShort ->
-  Overlapping -> InvalidIntersection. SegmentNotFound applies to removal commands.
-- For PR2, validates map bounds, planar height, endpoint-to-node resolution, minimum length,
-  collinear overlap, and topology intersections. PR3 additionally validates body projections,
-  split count, and all resulting split topology.
+- For `BuildStraight`, checks bounds and `y` first, resolves node snaps, then applies this exact
+  error precedence: `TooShort` → `Overlapping` → `InvalidIntersection`. `SegmentNotFound` applies
+  to removal commands.
+- PR2 validates endpoint-to-node snapping, minimum length, collinear overlap, body proximity
+  within 4 m (rejected, never snapped), and topology intersections. PR3 adds endpoint-to-body
+  snapping/splitting, unique split counting, and validation of all resulting split topology.
 - Computes every node/segment upsert and removal needed for the command.
 - Computes proposed IDs using local allocator copies; it does not advance the network allocators.
 - Captures the current `revision` in `base_revision`.
@@ -393,15 +396,17 @@ ResMut<RoadNetwork> and mutate authoritative topology directly.
 
 - First compares `plan.base_revision` with the current network revision. If they differ, return
   `StalePlan` and do not mutate anything.
+- Once the revision check passes, Apply has no remaining fallible validation or geometry work.
 - Applies the already-validated removals/upserts in deterministic ID order.
-- Commits the plan's next-ID values and increments the network revision exactly once.
+- Commits the plan's next-ID values and its precomputed next revision, incrementing the network
+  revision exactly once.
 - Returns the committed `RoadOutcome`.
 - Does not run new geometry decisions or validation that could fail halfway through mutation.
 
 ### Command result contract
 
-For every consumed command, the later command-processing system publishes exactly one
-`RoadCommandResult`:
+The `SimulationSet::ApplyCommands` road command system processes commands sequentially and
+publishes exactly one `RoadCommandResult` for every consumed command:
 
 - Successful Plan + Apply produces
   `RoadCommandResult { command_id: command.id(), result: Ok(outcome) }`.
@@ -424,10 +429,10 @@ All geometry is evaluated in the horizontal `x/z` plane, with `y == 0`.
 
 Resolve each requested endpoint independently in this order:
 
-1. Bounds and height: reject the input if either horizontal coordinate is outside the inclusive
-   plus/minus ROAD_WORLD_BOUND_MM bounds or if y is not zero.
-2. Existing nodes: find nodes within ROAD_SNAP_DISTANCE_MM (4 m), using horizontal squared
-   Euclidean distance. Choose the nearest node; on an exact tie choose the smallest NodeId. If
+1. **Bounds and height:** reject the input if either horizontal coordinate is outside the
+   inclusive `±ROAD_WORLD_BOUND_MM` bounds or if `y != 0`.
+2. **Existing nodes:** find nodes within `ROAD_SNAP_DISTANCE_MM` (4 m), using horizontal squared
+   Euclidean distance. Choose the nearest node; on an exact tie choose the smallest `NodeId`. If
    any eligible node exists, this node snap takes priority over segment-body proximity.
 3. Free point: if no node is within 4 m, retain the integer-mm input as the endpoint candidate.
    PR2 does not snap an endpoint to an existing segment body. If its perpendicular projection
@@ -437,7 +442,7 @@ Resolve each requested endpoint independently in this order:
    is within 4 m. It quantizes the projection as described in Section 9 and splits the target
    segment.
 
-Node candidates are compared using squared integer distances. No square root, f32, f64, or
+Node candidates are compared using squared integer distances. No square root, `f32`, `f64`, or
 floating-point epsilon is used.
 
 If both endpoints resolve to the same existing node, reject with TooShort before checking
@@ -446,16 +451,14 @@ integer-mm positions. Bounds/height checks precede every other build validation.
 
 ### 8.2 Segment-body proximity and projection
 
-For a candidate segment with horizontal endpoints A and B, let
-D = B - A = (dx, dz), len-squared = dx-squared + dz-squared, and P be a candidate endpoint.
-All intermediate calculations use i128.
+For a candidate segment with horizontal endpoints `A` and `B`, let `D = B - A = (dx, dz)`,
+`len² = dx² + dz²`, and `P` be a candidate endpoint. All intermediate calculations use `i128`.
 
-- Compute dot = (P - A) dot D. The segment-body projection is interior only when
-  0 < dot < len-squared; projections at or beyond either endpoint are handled by endpoint-node
-  snapping.
-- Compute cross = dx * (P.z - A.z) - dz * (P.x - A.x).
+- Compute `dot = (P - A) · D`. The segment-body projection is interior only when
+  `0 < dot < len²`; projections at or beyond either endpoint are handled by endpoint-node snapping.
+- Compute `cross = dx * (P.z - A.z) - dz * (P.x - A.x)`.
 - The endpoint is within the 4 m segment-body radius only when
-  cross-squared <= ROAD_SNAP_DISTANCE_MM-squared * len-squared.
+  `cross² <= ROAD_SNAP_DISTANCE_MM² * len²`.
 - PR2 uses this predicate only to reject endpoints whose projection is within 4 m of an existing
   segment body with InvalidIntersection; PR2 never projects or snaps to a body.
 - PR3 uses the same bounded predicate before comparing eligible projections. It compares squared
@@ -484,7 +487,7 @@ and rejects the entire build with InvalidIntersection when any of the following 
   both segments.
 
 Connecting two segments at a common node is valid when the new endpoint snaps to that exact
-existing NodeId. A touch at an endpoint coordinate is not enough by itself: the resulting
+existing `NodeId`. A touch at an endpoint coordinate is not enough by itself: the resulting
 topology must reference the same node.
 
 PR2 scans only existing segments whose bounding boxes can intersect the new segment's bounding
@@ -522,7 +525,10 @@ All conditions are checked during Plan, before any node, segment, allocator, or 
 ## 9. Deterministic integer intersection math
 
 The authoritative model uses integer millimetres. Segment orientation and intersection calculations
-must not use `f32` or `f64`.
+must not use `f32` or `f64`. PR2 uses integer `i128` orientation, segment-intersection, and
+squared-distance predicates to detect and reject invalid topology; it does not create or quantize
+interior intersection points. PR3 uses rational `i128` intersection calculations and the
+quantization rules below when it creates split nodes.
 
 Use `i128` for:
 
