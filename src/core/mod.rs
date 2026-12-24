@@ -1,5 +1,5 @@
 //! Shared runtime foundations used by the other layers.
-//! Owns common time, map primitives, persistence boundaries, and cross-system contracts.
+//! Owns common time, persistence boundaries, and cross-system contracts.
 
 use bevy::prelude::{App, Plugin};
 
