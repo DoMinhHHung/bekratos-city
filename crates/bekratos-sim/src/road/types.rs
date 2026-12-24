@@ -6,22 +6,13 @@
 use std::collections::BTreeSet;
 
 /// Maximum absolute horizontal world coordinate in millimetres (±16 km).
-pub const MAP_LIMIT_MM: i32 = 16_000_000;
+pub const ROAD_WORLD_BOUND_MM: i64 = 16_000_000;
 /// Horizontal endpoint snap radius in millimetres (4 m).
-pub const SNAP_RADIUS_MM: i32 = 4_000;
+pub const ROAD_SNAP_DISTANCE_MM: i64 = 4_000;
 /// Minimum accepted straight segment length in millimetres (8 m).
-pub const MIN_SEGMENT_LENGTH_MM: u32 = 8_000;
+pub const ROAD_MIN_SEGMENT_LENGTH_MM: i64 = 8_000;
 /// Maximum number of unique split points accepted for one command.
-pub const MAX_SPLITS_PER_COMMAND: u32 = 32;
-
-/// Canonical design-document name for the world bound.
-pub const ROAD_WORLD_BOUND_MM: i64 = MAP_LIMIT_MM as i64;
-/// Canonical design-document name for the snap radius.
-pub const ROAD_SNAP_DISTANCE_MM: i64 = SNAP_RADIUS_MM as i64;
-/// Canonical design-document name for the minimum segment length.
-pub const ROAD_MIN_SEGMENT_LENGTH_MM: i64 = MIN_SEGMENT_LENGTH_MM as i64;
-/// Canonical design-document name for the split limit.
-pub const ROAD_MAX_SPLITS_PER_COMMAND: usize = MAX_SPLITS_PER_COMMAND as usize;
+pub const ROAD_MAX_SPLITS_PER_COMMAND: usize = 32;
 
 /// World position in millimetres. The y-axis is height; M1 accepts only y = 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -42,6 +33,10 @@ impl WorldPos {
 pub struct NodeId(u64);
 
 impl NodeId {
+    pub(super) const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -52,6 +47,10 @@ impl NodeId {
 pub struct SegmentId(u64);
 
 impl SegmentId {
+    pub(super) const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -105,6 +104,18 @@ impl RoadNode {
     pub fn incident_segments(&self) -> &BTreeSet<SegmentId> {
         &self.incident_segments
     }
+
+    // Used by road-network mutation in the upcoming road implementation PR.
+    #[allow(dead_code)]
+    pub(super) fn connect_segment(&mut self, segment_id: SegmentId) {
+        self.incident_segments.insert(segment_id);
+    }
+
+    // Used by road-network mutation in the upcoming road implementation PR.
+    #[allow(dead_code)]
+    pub(super) fn disconnect_segment(&mut self, segment_id: SegmentId) {
+        self.incident_segments.remove(&segment_id);
+    }
 }
 
 /// A road edge between two nodes, with stable stored endpoint orientation.
@@ -152,5 +163,58 @@ impl RoadSegment {
 
     pub const fn geometry(&self) -> RoadGeometry {
         self.geometry
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::{NodeId, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos};
+
+    #[test]
+    fn id_getters_return_their_numeric_values() {
+        assert_eq!(NodeId::new(17).get(), 17);
+        assert_eq!(SegmentId::new(29).get(), 29);
+    }
+
+    #[test]
+    fn incident_segments_are_unique_and_sorted() {
+        let mut node = RoadNode::new(NodeId::new(1), WorldPos::new(0, 0, 0));
+        let first = SegmentId::new(1);
+        let second = SegmentId::new(2);
+        let third = SegmentId::new(3);
+
+        node.connect_segment(third);
+        node.connect_segment(first);
+        node.connect_segment(second);
+        node.connect_segment(first);
+
+        assert_eq!(
+            node.incident_segments().iter().copied().collect::<Vec<_>>(),
+            vec![first, second, third]
+        );
+
+        node.disconnect_segment(second);
+        node.disconnect_segment(second);
+
+        assert_eq!(
+            node.incident_segments().iter().copied().collect::<Vec<_>>(),
+            vec![first, third]
+        );
+    }
+
+    #[test]
+    fn road_segment_getters_return_stored_values() {
+        let id = SegmentId::new(7);
+        let start = NodeId::new(3);
+        let end = NodeId::new(4);
+        let road_type = RoadTypeId::new(11);
+        let segment = RoadSegment::new(id, start, end, road_type, RoadGeometry::Straight);
+
+        assert_eq!(segment.id(), id);
+        assert_eq!(segment.start_node(), start);
+        assert_eq!(segment.end_node(), end);
+        assert_eq!(segment.road_type(), road_type);
+        assert_eq!(segment.geometry(), RoadGeometry::Straight);
     }
 }
