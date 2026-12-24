@@ -31,13 +31,13 @@ Acceptance evidence:
 
 ## Milestone 1 — Road System
 
-**Status: Preparing**
+**Status: In Progress**
 
 Milestone 1 is split into two strictly ordered delivery stages. **M1a must be implemented, tested, and accepted in full before M1b work starts.** M1b is blocked until M1a is Done.
 
 ### M1a — Road Simulation (Headless)
 
-**Status: Preparing**
+**Status: In Progress**
 
 Implement the authoritative, deterministic road network and its editing commands entirely in `bekratos-sim`. This stage has no rendering, camera, mouse tool, or window dependency.
 
