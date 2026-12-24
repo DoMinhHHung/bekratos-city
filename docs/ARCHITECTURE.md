@@ -131,9 +131,9 @@ See [M1a acceptance criteria](MILESTONES.md#m1a--road-simulation-headless) and t
 3. Core may provide shared primitives and infrastructure; it must not depend on presentation and
    must not own road-domain coordinates or contracts.
 4. `bekratos-sim` may use only its three low-level Bevy dependencies and must never depend on the
-   game crate, presentation, rendering, or UI. Road-domain types and commands are defined here. `RoadNetwork` keeps its fields private; any future
-serialization/deserialization in M6 must live inside `bekratos-sim` so it can access and validate
-the authoritative representation.
+   game crate, presentation, rendering, or UI. Road-domain types and commands are defined here.
+   `RoadNetwork` keeps its fields private; any future serialization/deserialization in M6 must
+   live inside `bekratos-sim` so it can access and validate the authoritative representation.
 5. Presentation may read simulation state and Core primitives; it owns only visual output.
 6. UI may read published state and submit typed commands; it must not write simulation state directly.
 7. Data asset loading validates schemas and bounds before content enters simulation state.
