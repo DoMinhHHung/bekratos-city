@@ -49,6 +49,8 @@ impl NodeId {
 pub struct SegmentId(u64);
 
 impl SegmentId {
+    // Used by road-network ID allocation in the upcoming implementation PR.
+    #[allow(dead_code)]
     pub(super) const fn new(value: u64) -> Self {
         Self(value)
     }
