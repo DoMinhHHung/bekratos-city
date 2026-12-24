@@ -6,7 +6,7 @@
 
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::{Res, ResMut, Resource};
-use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
+use bevy_ecs::schedule::{IntoScheduleConfigs, LogLevel, ScheduleBuildSettings, SystemSet};
 use bevy_time::{Fixed, Time};
 
 /// Provisional simulation tick rate. The project owner must confirm this value before M1 locks
@@ -83,7 +83,10 @@ impl Plugin for SchedulePlugin {
             )
             .add_systems(
                 FixedUpdate,
-                advance_simulation_clock.in_set(SimulationSet::Advance),
+                advance_simulation_clock
+                    .after(SimulationSet::ApplyCommands)
+                    .before(SimulationSet::Advance)
+                    .run_if(simulation_is_running),
             );
     }
 }
@@ -99,8 +102,8 @@ fn advance_simulation_clock(mut clock: ResMut<SimulationClock>) {
 #[cfg(test)]
 mod tests {
     use bevy_app::{App, FixedUpdate};
-    use bevy_ecs::prelude::{ResMut, Resource};
-    use bevy_ecs::schedule::IntoScheduleConfigs;
+    use bevy_ecs::prelude::{Res, ResMut, Resource};
+    use bevy_ecs::schedule::{IntoScheduleConfigs, LogLevel, ScheduleBuildSettings};
 
     use super::{SchedulePlugin, SimulationClock, SimulationRunning, SimulationSet};
 
@@ -121,6 +124,41 @@ mod tests {
 
     fn count_publish(mut counts: ResMut<PhaseCounts>) {
         counts.publish += 1;
+    }
+
+    #[derive(Resource, Default)]
+    struct ObservedTick(Option<u64>);
+
+    fn observe_simulation_clock(
+        clock: Res<SimulationClock>,
+        mut observed: ResMut<ObservedTick>,
+    ) {
+        observed.0 = Some(clock.tick());
+    }
+
+    #[test]
+    fn simulation_clock_is_advanced_before_advance_without_ambiguity() {
+        let mut app = App::new();
+        app.add_plugins(SchedulePlugin);
+        app.edit_schedule(FixedUpdate, |schedule| {
+            schedule.set_build_settings(ScheduleBuildSettings {
+                ambiguity_detection: LogLevel::Error,
+                ..ScheduleBuildSettings::default()
+            });
+        });
+        app.init_resource::<ObservedTick>();
+        app.add_systems(
+            FixedUpdate,
+            observe_simulation_clock.in_set(SimulationSet::Advance),
+        );
+
+        app.world_mut().run_schedule(FixedUpdate);
+
+        assert_eq!(
+            app.world().resource::<ObservedTick>().0,
+            Some(1),
+            "Advance systems must observe the tick incremented before their set"
+        );
     }
 
     #[test]
