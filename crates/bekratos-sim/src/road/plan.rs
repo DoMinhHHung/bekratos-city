@@ -21,6 +21,7 @@ use super::types::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoadPlan {
     base_revision: u64,
+    next_revision: u64,
     node_upserts: Vec<RoadNode>,
     segment_upserts: Vec<RoadSegment>,
     removed_segments: Vec<SegmentId>,
@@ -79,7 +80,7 @@ impl RoadNetwork {
 
         self.next_node_id = plan.next_node_id;
         self.next_segment_id = plan.next_segment_id;
-        self.revision = self.revision.checked_add(1).expect("road revision exhausted");
+        self.revision = plan.next_revision;
 
         Ok(plan.outcome)
     }
@@ -163,8 +164,11 @@ impl RoadNetwork {
             .filter_map(|(endpoint, node_id)| (!endpoint.snapped_to_node).then_some(node_id))
             .collect::<Vec<_>>();
 
+        let next_revision = self.revision.checked_add(1).ok_or(RoadError::InvalidIntersection)?;
+
         Ok(RoadPlan {
             base_revision: self.revision,
+            next_revision,
             node_upserts: touched_nodes.into_values().collect(),
             segment_upserts: vec![segment],
             removed_segments: Vec::new(),
@@ -204,8 +208,11 @@ impl RoadNetwork {
             touched_nodes.remove(node_id);
         }
 
+        let next_revision = self.revision.checked_add(1).ok_or(RoadError::InvalidIntersection)?;
+
         Ok(RoadPlan {
             base_revision: self.revision,
+            next_revision,
             node_upserts: touched_nodes.into_values().collect(),
             segment_upserts: Vec::new(),
             removed_segments: vec![segment_id],
