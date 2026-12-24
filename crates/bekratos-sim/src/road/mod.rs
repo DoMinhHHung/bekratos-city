@@ -9,7 +9,7 @@ pub mod messages;
 pub mod network;
 pub mod types;
 
-pub use messages::{RoadCommand, RoadCommandResult, RoadError, RoadOutcome};
+pub use messages::{RoadCommand, RoadCommandId, RoadCommandResult, RoadError, RoadOutcome};
 pub use network::RoadNetwork;
 pub use types::{NodeId, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos};
 
@@ -33,7 +33,8 @@ mod tests {
     use bevy_ecs::message::Messages;
 
     use super::{
-        RoadCommand, RoadCommandResult, RoadNetwork, RoadOutcome, RoadPlugin, RoadTypeId, WorldPos,
+        RoadCommand, RoadCommandId, RoadCommandResult, RoadNetwork, RoadOutcome, RoadPlugin,
+        RoadTypeId, WorldPos,
     };
 
     #[test]
@@ -61,13 +62,14 @@ mod tests {
         );
 
         let command = RoadCommand::BuildStraight {
+            id: RoadCommandId::new(1),
             start: WorldPos::new(0, 0, 0),
             end: WorldPos::new(8_000, 0, 0),
             road_type: RoadTypeId::new(1),
         };
         app.world_mut().write_message(command);
         app.world_mut().write_message(RoadCommandResult {
-            command,
+            command_id: command.id(),
             result: Ok(RoadOutcome::default()),
         });
 
