@@ -376,7 +376,7 @@ pub(super) fn process_road_commands(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::{RoadNetwork, RoadPlan};
     use crate::road::geometry::{
         positive_collinear_overlap, segments_intersect, squared_distance,
@@ -422,7 +422,7 @@ mod tests {
         Ok(outcome)
     }
 
-    fn assert_invariants(network: &RoadNetwork) {
+    pub(crate) fn assert_invariants(network: &RoadNetwork) {
         for node in network.nodes() {
             let position = node.position();
             assert_eq!(position.y, 0);
