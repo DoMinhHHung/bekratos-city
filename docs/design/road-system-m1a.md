@@ -611,7 +611,8 @@ and include only its stated simulation scope plus tests/docs needed for that sco
   `RoadCommandId`, never FIFO position. `RoadOutcome` is a plain payload, not a message. Do not
   add a command reader, dispatcher, planner, or applier in PR1.
 - Add simulation-owned `SimulationRunning` and `SimulationClock` resources. Gate only
-  `SimulationSet::Advance`; keep the fixed schedule and command boundary active while paused.
+  `SimulationSet::Advance` and the clock-update system; keep `ApplyCommands` and `Publish`
+  active while paused.
 - Preserve 2x/3x speed through `Time<Virtual>::set_relative_speed`; do not pause virtual time.
 - Add headless tests for type/network invariants, empty network access, message registration, and
   pause phase gating. No road build/remove behavior or visual behavior is included yet.

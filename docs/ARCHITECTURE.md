@@ -87,8 +87,8 @@ The road system follows the same strict boundary as every other authoritative si
    crossing detection, and validation must work in simulation tests without a window or renderer.
 
 The road command boundary is independent of simulation advancement. The simulation-owned
-`SimulationRunning` resource gates only `SimulationSet::Advance`; `ApplyCommands` and
-`Publish` remain active while paused. The `advance_simulation_clock` system runs after
+`SimulationRunning` resource gates `SimulationSet::Advance` and the clock-update system;
+`ApplyCommands` and `Publish` remain active while paused. The `advance_simulation_clock` system runs after
 `SimulationSet::ApplyCommands` and before `SimulationSet::Advance`, and only when
 `SimulationRunning == true`. Systems in `Advance` therefore observe the tick already incremented
 for that fixed frame; the clock does not progress while paused.
