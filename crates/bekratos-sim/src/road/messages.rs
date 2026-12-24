@@ -39,7 +39,6 @@ pub enum RoadError {
     StalePlan,
 }
 
-
 /// The single result associated with one consumed road command.
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
 pub struct RoadCommandResult {
