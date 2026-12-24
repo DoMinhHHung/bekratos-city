@@ -651,11 +651,21 @@ pub(super) mod tests {
     fn crossing_t_junction_and_existing_node_pass_through_are_rejected() {
         let mut crossing = RoadNetwork::default();
         build(&mut crossing, p(0, 0), p(20_000, 0), 1).unwrap();
-        assert_rejected_unchanged(&mut crossing, p(10_000, -10_000), p(10_000, 10_000), RoadError::InvalidIntersection);
+        assert_rejected_unchanged(
+            &mut crossing,
+            p(10_000, -10_000),
+            p(10_000, 10_000),
+            RoadError::InvalidIntersection,
+        );
 
         let mut t_junction = RoadNetwork::default();
         build(&mut t_junction, p(0, 0), p(20_000, 0), 1).unwrap();
-        assert_rejected_unchanged(&mut t_junction, p(10_000, 0), p(10_000, 10_000), RoadError::InvalidIntersection);
+        assert_rejected_unchanged(
+            &mut t_junction,
+            p(10_000, 0),
+            p(10_000, 10_000),
+            RoadError::InvalidIntersection,
+        );
 
         let mut pass_through = RoadNetwork::default();
         build(&mut pass_through, p(0, 0), p(10_000, 0), 1).unwrap();
@@ -762,7 +772,11 @@ pub(super) mod tests {
             (p(0, 0), p(2_000, 0), RoadError::TooShort),
             (p(5_000, 0), p(15_000, 0), RoadError::Overlapping),
             (p(10_000, -10_000), p(10_000, 10_000), RoadError::InvalidIntersection),
-            (p(0, ROAD_WORLD_BOUND_MM + 1), p(8_000, ROAD_WORLD_BOUND_MM + 1), RoadError::OutOfBounds),
+            (
+                p(0, ROAD_WORLD_BOUND_MM + 1),
+                p(8_000, ROAD_WORLD_BOUND_MM + 1),
+                RoadError::OutOfBounds,
+            ),
         ] {
             assert_rejected_unchanged(&mut network, start, end, expected);
         }
