@@ -18,7 +18,7 @@ pub enum RoadCommand {
 }
 
 /// Describes state changes committed by a successfully applied road command.
-#[derive(Message, Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RoadOutcome {
     pub created_nodes: Vec<NodeId>,
     pub created_segments: Vec<SegmentId>,
@@ -37,4 +37,12 @@ pub enum RoadError {
     SegmentNotFound,
     InvalidIntersection,
     StalePlan,
+}
+
+
+/// The single result associated with one consumed road command.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct RoadCommandResult {
+    pub command: RoadCommand,
+    pub result: Result<RoadOutcome, RoadError>,
 }
