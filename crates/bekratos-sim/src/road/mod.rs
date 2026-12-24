@@ -17,9 +17,7 @@ pub mod types;
 pub use messages::{RoadCommand, RoadCommandId, RoadCommandResult, RoadError, RoadOutcome};
 pub use network::RoadNetwork;
 pub use plan::RoadPlan;
-pub use types::{
-    NodeId, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos,
-};
+pub use types::{NodeId, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos};
 
 /// Registers road state, command/result messages, and the authoritative command boundary.
 pub(super) struct RoadPlugin;
@@ -57,8 +55,8 @@ mod tests {
     use crate::schedule::{SimulationClock, SimulationRunning};
 
     use super::{
-        RoadCommand, RoadCommandId, RoadCommandResult, RoadNetwork, RoadOutcome, RoadPlugin,
-        NodeId, RoadTypeId, SegmentId, WorldPos,
+        NodeId, RoadCommand, RoadCommandId, RoadCommandResult, RoadNetwork, RoadOutcome,
+        RoadPlugin, RoadTypeId, SegmentId, WorldPos,
     };
     use crate::SimulationPlugin;
 
@@ -69,7 +67,10 @@ mod tests {
 
         assert!(app.world().contains_resource::<RoadNetwork>());
         assert!(app.world().contains_resource::<Messages<RoadCommand>>());
-        assert!(app.world().contains_resource::<Messages<RoadCommandResult>>());
+        assert!(
+            app.world()
+                .contains_resource::<Messages<RoadCommandResult>>()
+        );
     }
 
     #[test]
@@ -79,12 +80,14 @@ mod tests {
         app.world_mut()
             .resource_mut::<SimulationRunning>()
             .set_running(false);
-        app.world_mut().write_message(RoadCommand::BuildStraight {
-            id: RoadCommandId::new(1),
-            start: WorldPos::new(0, 0, 0),
-            end: WorldPos::new(8_000, 0, 0),
-            road_type: RoadTypeId::new(1),
-        }).expect("road command buffer is initialized");
+        app.world_mut()
+            .write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(1),
+                start: WorldPos::new(0, 0, 0),
+                end: WorldPos::new(8_000, 0, 0),
+                road_type: RoadTypeId::new(1),
+            })
+            .expect("road command buffer is initialized");
 
         app.world_mut().run_schedule(FixedUpdate);
 
@@ -97,10 +100,22 @@ mod tests {
         let results = app.world().resource::<Messages<RoadCommandResult>>();
         assert_eq!(results.len(), 1);
         assert_eq!(
-            results.iter_current_update_messages().next().unwrap().command_id.get(),
+            results
+                .iter_current_update_messages()
+                .next()
+                .unwrap()
+                .command_id
+                .get(),
             1
         );
-        assert!(results.iter_current_update_messages().next().unwrap().result.is_ok());
+        assert!(
+            results
+                .iter_current_update_messages()
+                .next()
+                .unwrap()
+                .result
+                .is_ok()
+        );
     }
 
     #[derive(Resource, Default)]
@@ -149,7 +164,9 @@ mod tests {
     fn commands_written_in_update_survive_frames_without_fixed_ticks() {
         let mut app = App::new();
         app.add_plugins((TimePlugin, SimulationPlugin));
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(10)));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            10,
+        )));
         app.init_resource::<CapturedResults>();
         app.add_systems(bevy_app::Update, (write_commands_once, capture_results));
 
@@ -213,11 +230,14 @@ mod tests {
         let collected: Vec<_> = results.iter_current_update_messages().collect();
         assert_eq!(collected.len(), 2);
         assert_eq!(collected[0].command_id.get(), 77);
-        assert_eq!(collected[0].result, Ok(RoadOutcome {
-            created_nodes: vec![super::NodeId::new(1), super::NodeId::new(2)],
-            created_segments: vec![super::SegmentId::new(1)],
-            ..RoadOutcome::default()
-        }));
+        assert_eq!(
+            collected[0].result,
+            Ok(RoadOutcome {
+                created_nodes: vec![super::NodeId::new(1), super::NodeId::new(2)],
+                created_segments: vec![super::SegmentId::new(1)],
+                ..RoadOutcome::default()
+            })
+        );
         assert_eq!(collected[1].command_id.get(), 78);
         assert_eq!(collected[1].result, Err(super::RoadError::Overlapping));
         super::plan::tests::assert_invariants(app.world().resource::<RoadNetwork>());
