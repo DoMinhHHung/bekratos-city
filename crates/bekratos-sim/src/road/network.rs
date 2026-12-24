@@ -12,6 +12,7 @@ use super::types::{NodeId, RoadNode, RoadSegment, SegmentId};
 /// the read-only `adjacency` iterator.
 #[derive(Debug, Clone, PartialEq, Eq, Resource)]
 pub struct RoadNetwork {
+    // Visible only within the road domain so its planner can prepare atomic upserts.
     pub(super) nodes: BTreeMap<NodeId, RoadNode>,
     pub(super) segments: BTreeMap<SegmentId, RoadSegment>,
     pub(super) next_node_id: u64,
