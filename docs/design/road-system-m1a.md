@@ -67,17 +67,13 @@ Rules:
 - Convert to Bevy `f32` coordinates only in Presentation when building transforms or meshes.
   Never convert authoritative positions to floating point for snapping, topology, or validation.
 
-```rust
-pub const MAP_LIMIT_MM: i32 = 16_000_000;
-pub const SNAP_RADIUS_MM: i32 = 4_000;
-pub const MIN_SEGMENT_LENGTH_MM: u32 = 8_000;
-pub const MAX_SPLITS_PER_COMMAND: u32 = 32;
+\```rust
+pub const ROAD_WORLD_BOUND_MM: i64 = 16_000_000;
+pub const ROAD_SNAP_DISTANCE_MM: i64 = 4_000;
+pub const ROAD_MIN_SEGMENT_LENGTH_MM: i64 = 8_000;
+pub const ROAD_MAX_SPLITS_PER_COMMAND: usize = 32;
+\```
 
-// Descriptive aliases used throughout the design contract.
-pub const ROAD_WORLD_BOUND_MM: i64 = MAP_LIMIT_MM as i64;
-pub const ROAD_SNAP_DISTANCE_MM: i64 = SNAP_RADIUS_MM as i64;
-pub const ROAD_MIN_SEGMENT_LENGTH_MM: i64 = MIN_SEGMENT_LENGTH_MM as i64;
-pub const ROAD_MAX_SPLITS_PER_COMMAND: usize = MAX_SPLITS_PER_COMMAND as usize;
 ```
 
 The minimum length is evaluated in the horizontal `x/z` plane. Since M1 requires `y == 0`, no
@@ -187,7 +183,7 @@ collections directly.
 use std::collections::{BTreeMap, BTreeSet};
 use bevy_ecs::prelude::Resource;
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Resource)]
+#[derive(Debug, Clone, PartialEq, Eq, Resource)]
 pub struct RoadNetwork {
     nodes: BTreeMap<NodeId, RoadNode>,
     segments: BTreeMap<SegmentId, RoadSegment>,
@@ -212,7 +208,8 @@ impl RoadNetwork {
 
 The iterators follow `BTreeMap` key order. No mutable map/set getter is exposed. The private
 `next_node_id`, `next_segment_id`, and `revision` are part of network identity/state for
-atomicity and deterministic replay.
+atomicity and deterministic replay. The manual `Default` implementation creates an empty network
+and initializes both ID allocators to **1**; node and segment IDs therefore start at 1.
 
 Invariants after every successful Apply:
 
@@ -252,11 +249,11 @@ M1a deliberately exposes only straight-road construction and segment removal. La
 
 ### 6.2 `RoadOutcome`
 
-Only successfully applied commands publish outcomes. The outcome describes committed changes and
-contains IDs, not renderer entities.
+`RoadOutcome` is a plain result payload, **not** a Bevy message. It describes state changes
+committed by a successfully applied command and contains simulation IDs, never renderer entities.
 
 ```rust
-#[derive(Message, Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RoadOutcome {
     pub created_nodes: Vec<NodeId>,
     pub created_segments: Vec<SegmentId>,
@@ -267,8 +264,7 @@ pub struct RoadOutcome {
 }
 ```
 
-Each vector is emitted in deterministic order. A rejected command publishes no success outcome;
-its typed `RoadError` is returned to the command caller/dispatcher.
+Each vector is emitted in deterministic order. The payload is carried by the result message below.
 
 ### 6.3 `RoadError`
 
@@ -287,16 +283,33 @@ pub enum RoadError {
 
 - `OutOfBounds`: an input, snapped position, or resulting split/intersection position is outside
   the inclusive world bounds, or an M1 position has `y != 0`.
-- `TooShort`: the requested road or any resulting piece would be shorter than 8 m.
+- `TooShort`: the requested road or any resulting piece would be shorter than 8 m, or both
+  endpoints resolve to the same node.
 - `Overlapping`: the proposed road has a positive-length collinear overlap with an existing
-  segment.
+  segment, or both final endpoints lie on the same existing segment.
 - `TooManySplits`: the command would introduce more than 32 unique split points.
 - `SegmentNotFound`: a removal command references no existing segment.
 - `InvalidIntersection`: integer-mm quantization would make the resulting topology invalid
   (for example, a zero-length piece or an unresolvable collapsed intersection).
 - `StalePlan`: the network revision changed between Plan and Apply.
 
-No error path may partially mutate the network or consume IDs.
+### 6.4 `RoadCommandResult`
+
+Every consumed `RoadCommand` produces **exactly one** `RoadCommandResult` message. The original
+command is included so callers can correlate the result without relying on message timing or order.
+
+```rust
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct RoadCommandResult {
+    pub command: RoadCommand,
+    pub result: Result<RoadOutcome, RoadError>,
+}
+```
+
+- `Ok(RoadOutcome)` is published only after the command has been successfully applied.
+- `Err(RoadError)` reports the rejection reason. A rejected command must leave the entire
+  `RoadNetwork` unchanged, including nodes, segments, adjacency, ID allocators, and revision.
+- `RoadCommandResult` is the message; `RoadOutcome` is only its success payload.
 
 ## 7. Plan → Apply
 
@@ -323,14 +336,14 @@ impl RoadNetwork {
 }
 ```
 
-The signatures above describe the public contract; helper types may be private to the simulation
-module.
+The signatures above describe the later implementation contract; PR1 does not implement these
+operations.
 
 ### Plan
 
 - Reads the current `RoadNetwork` without mutating it.
-- Validates map bounds, planar height, snapping, minimum length, overlap, split count, and all
-  resulting topology invariants.
+- Validates map bounds, planar height, endpoint resolution, minimum length, overlap, split count,
+  and all resulting topology invariants.
 - Computes every node/segment upsert and removal needed for the command.
 - Computes proposed IDs using local allocator copies; it does not advance the network allocators.
 - Captures the current `revision` in `base_revision`.
@@ -345,43 +358,77 @@ module.
 - Returns the committed `RoadOutcome`.
 - Does not run new geometry decisions or validation that could fail halfway through mutation.
 
-Because a plan contains a validated delta and a base revision, the commit step is atomic at the
-domain level. A rejected command or stale plan leaves nodes, segments, adjacency, allocator values,
-and revision identical to their pre-command values.
+### Command result contract
 
-The simulation command dispatcher preserves FIFO order. It runs the same Plan → Apply path for
-every command and publishes an outcome only after successful Apply.
+For every consumed command, the later command-processing system publishes exactly one
+`RoadCommandResult`:
+
+- Successful Plan + Apply produces `RoadCommandResult { command, result: Ok(outcome) }`.
+- A Plan or Apply error produces `RoadCommandResult { command, result: Err(error) }`.
+- An `Err` result leaves the whole `RoadNetwork` byte-for-byte equivalent at the domain level:
+  nodes, segments, adjacency, allocators, and revision are unchanged.
+- No success outcome is published separately from the command result.
+
+The simulation command queue is FIFO. Planning is read-only and Apply commits only a validated,
+non-stale plan. PR1 defines the types and message boundary only; it does not add a dispatcher,
+planner, or applier.
 
 ## 8. Geometry and topology behavior
 
 All geometry is evaluated in the horizontal `x/z` plane, with `y == 0`.
 
-### 8.1 Endpoint snapping
+### 8.1 Endpoint resolution priority
 
-For each submitted endpoint:
+Resolve each requested endpoint independently and in this exact priority order:
 
-1. Reject the raw position if it is outside world bounds or has non-zero `y`.
-2. Find existing nodes whose horizontal squared distance is at most
-   `4_000 * 4_000` mm².
-3. Select the closest candidate. If distances tie, choose the lowest `NodeId`.
-4. Use that exact node position and ID. If no node is within 4 m, keep the submitted position and
-   plan a new node.
-5. If both endpoints resolve to the same node, or any resulting road piece is shorter than 8 m,
-   reject with `TooShort`.
+1. **Bounds and height:** reject the input if either horizontal coordinate is outside the inclusive
+   `±ROAD_WORLD_BOUND_MM` bounds or if `y != 0`.
+2. **Existing nodes:** find nodes within `ROAD_SNAP_DISTANCE_MM` (4 m), using horizontal
+   squared Euclidean distance. Choose the nearest node; on an exact tie choose the smallest
+   `NodeId`. If any eligible node exists, this result takes priority over every segment candidate,
+   even if a segment is geometrically closer.
+3. **Existing segment bodies:** only when no node is within 4 m, evaluate eligible segment-body
+   projections as specified in Section 8.2. Choose the nearest projected candidate; on an exact tie
+   choose the smallest `SegmentId`.
+4. **Free point:** if neither a node nor a segment body is within 4 m, retain the original input
+   position as a new free endpoint.
 
-Distance comparisons use squared integer distances; no square root or floating-point epsilon is
-used. Endpoint snapping is against existing nodes. An endpoint lying exactly on the interior of a
-segment is handled as a segment split, not as a separate approximate segment snap.
+Node candidates are compared using squared integer distances. No square root, `f32`, `f64`, or
+floating-point epsilon is used.
 
-### 8.2 T-junction and segment splitting
+If the two resolved endpoints are the same existing node, reject with `TooShort` before checking
+whether they lie on a common segment. If they are distinct points that both lie on the same existing
+segment (including its two endpoint nodes), reject with `Overlapping`.
 
-When a submitted endpoint lies exactly on the interior of an existing straight segment, it becomes
-a split point on that segment. The old segment is replaced by two or more straight pieces that
-share the split node. The new road attaches to that same node.
+### 8.2 Segment-body projection and snapping
 
-The original segment's ID remains on the first child piece from its stored start endpoint.
-Additional child pieces receive new IDs in stored start-to-end order. All affected endpoint and
-split-node adjacency sets are updated in the same plan.
+For a candidate segment with horizontal endpoints `A` and `B`, let
+`D = B - A = (dx, dz)`, `len² = dx² + dz²`, and `P` be the requested endpoint. All
+intermediate calculations use `i128`.
+
+- Compute `dot = (P - A) · D`. A segment-body projection is eligible only when
+  `0 < dot < len²`; projections at or beyond either endpoint are not segment-body candidates.
+  Endpoint nodes are considered by the higher-priority node search.
+- Compute `cross = dx * (P.z - A.z) - dz * (P.x - A.x)`.
+- **Filter before comparing candidates:** a candidate is within the 4 m snap radius only when
+  `cross² <= ROAD_SNAP_DISTANCE_MM² * len²`. Discard candidates that fail this test before
+  comparing their distances. This bounded filter is required to keep the later `i128`
+  cross-multiplication within range.
+- For the remaining candidates, compare perpendicular distances exactly as rational values:
+  candidate `a` is closer than candidate `b` when
+  `cross_a² * len_b² < cross_b² * len_a²`. If equal, select the smallest `SegmentId`.
+- The selected snap position is the orthogonal projection
+  `Q = A + (dot / len²) * D`. Quantize each horizontal coordinate to the nearest millimetre using
+  the same half-away-from-zero rule defined in Section 9; the resulting `WorldPos` has `y = 0`.
+
+When a later implementation splits a segment because an endpoint snapped to its body, that target
+segment is excluded from the same command's subsequent crossing-detection pass. The quantized
+projection may differ from the exact rational point by less than 1 mm; testing the target segment
+again could otherwise create a false crossing.
+
+If both resolved endpoints lie on the same segment, whether on its body or at either endpoint,
+return `Overlapping`. If both endpoints resolve to the same node, `TooShort` takes precedence.
+All checks happen during Plan before any network mutation.
 
 ### 8.3 Crossings
 
@@ -496,14 +543,21 @@ All criteria below are required before M1a can be marked Done:
 2. A four-way crossing produces exactly **5 nodes and 4 segments**.
 3. The same initial network plus the same ordered command sequence produces identical nodes,
    segments, stable IDs, adjacency, and outcomes.
-4. A rejected command leaves the entire `RoadNetwork` unchanged, including node/segment maps,
-   adjacency sets, next-ID allocators, and revision.
+4. Every consumed command produces exactly one `RoadCommandResult`; an `Err` result leaves the
+   entire `RoadNetwork` unchanged, including node/segment maps, adjacency sets, next-ID allocators,
+   and revision.
 5. A valid road build command can be applied while paused, without advancing the simulation clock.
 6. Removing a segment deletes each endpoint node that becomes isolated and preserves endpoint nodes
    that still have incident segments.
 7. Minimum length, bounds, positive-length overlap, snap ties, split limit, and integer intersection
    edge cases have headless tests.
-8. Tests require no window, renderer, camera, or Presentation plugin.
+8. For an existing segment from `(0, 0)` to `(40_000, 39_999)` in the `(x, z)` plane, build
+   separately from `(40_000, 0)` to each of `(20_003, 19_997)` and
+   `(19_997, 20_003)`. Both cases snap the second endpoint to the segment body and produce exactly
+   **4 nodes and 3 segments**.
+9. When an endpoint snaps to the segment body at a point 5 m from an existing segment endpoint,
+   the command returns `Err(RoadError::TooShort)` and leaves the whole `RoadNetwork` unchanged.
+10. Tests require no window, renderer, camera, or Presentation plugin.
 
 ## 12. Implementation PR sequence
 
@@ -513,10 +567,11 @@ and include only its stated simulation scope plus tests/docs needed for that sco
 ### PR1 — Types + pause command boundary
 
 - Add `WorldPos`, strongly typed IDs, `RoadGeometry::Straight`, `RoadNode`, `RoadSegment`,
-  `RoadNetwork`, `RoadCommand`, `RoadOutcome`, and `RoadError` in `bekratos-sim`.
+  `RoadNetwork`, `RoadCommand`, `RoadOutcome`, `RoadCommandResult`, and `RoadError` in
+  `bekratos-sim`.
 - Keep `RoadNetwork` collections, adjacency, and allocators private; expose read-only getters.
-- Register the `RoadCommand` and `RoadOutcome` message buffers. Do not add a command reader,
-  dispatcher, planner, or applier in this PR.
+- Register `RoadCommand` and `RoadCommandResult` message buffers. `RoadOutcome` is a plain
+  payload, not a message. Do not add a command reader, dispatcher, planner, or applier in PR1.
 - Add simulation-owned `SimulationRunning` and `SimulationClock` resources. Gate only
   `SimulationSet::Advance`; keep the fixed schedule and command boundary active while paused.
 - Preserve 2x/3x speed through `Time<Virtual>::set_relative_speed`; do not pause virtual time.
@@ -527,19 +582,26 @@ and include only its stated simulation scope plus tests/docs needed for that sco
 
 - Implement deterministic straight segment construction and removal.
 - Implement endpoint-to-node snapping, map bounds, 8 m minimum length, and overlap rejection.
-- Implement the complete Plan → Apply atomicity contract.
+- Implement the complete Plan → Apply atomicity contract and publish exactly one
+  `RoadCommandResult` for each command.
 - Remove isolated endpoint nodes when a segment is deleted.
 - Add headless tests for endpoints, connected roads, removal cleanup, bounds, minimum length,
   overlap rejection, ID stability, and unchanged state on rejected commands.
 
 ### PR3 — Split and crossing
 
-- Implement endpoint-on-segment splitting and proper segment crossings.
+- Implement endpoint-to-node and endpoint-to-segment resolution using the priority and projection
+  rules in Sections 8.1–8.2, including deterministic ties and the bounded `i128` distance filter.
+- Implement endpoint-on-segment splitting and proper segment crossings. Exclude segments snapped
+  by either endpoint from the same command's crossing-detection pass.
 - Implement shared intersection nodes, stable split identity, and deterministic segment/node ID
   allocation for split operations.
 - Implement the 32-split command limit and `i128` intersection math/quantization.
 - Add headless T-junction and four-way-crossing tests, plus collinear, endpoint-touch,
   near-boundary, quantization, short-piece, and determinism regression cases.
+- Add both regression scenarios from Section 11: the two diagonal-projection cases must each
+  produce 4 nodes and 3 segments; the 5 m endpoint-short-piece case must return
+  `Err(RoadError::TooShort)` without changing the network.
 - Run the complete M1a acceptance suite. M1a is Done only when all criteria in Section 11 pass.
 
 **M1b must not begin before PR1, PR2, and PR3 are merged and M1a is explicitly accepted.**
