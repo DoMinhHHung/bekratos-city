@@ -8,7 +8,7 @@ pub(crate) mod save;
 pub mod schedule;
 pub(crate) mod time;
 
-/// Composes shared foundation plugins; runtime system order is configured with schedules and SystemSet.
+/// Composes shared foundation plugins; runtime ordering uses schedules and `SystemSet`.
 pub struct CorePlugin;
 
 impl Plugin for CorePlugin {
