@@ -419,8 +419,9 @@ intermediate calculations use `i128`.
   `Q = A + (dot / len²) * D`. Quantize each horizontal coordinate to the nearest millimetre using
   the same half-away-from-zero rule defined in Section 9; the resulting `WorldPos` has `y = 0`.
 
-When a later implementation splits a segment because an endpoint snapped to its body, that target
-segment is excluded from the same command's subsequent crossing-detection pass. The quantized
+When a later implementation splits a segment because an endpoint snapped to its body, every
+segment selected by a segment-body snap of either endpoint is excluded from the same command's
+subsequent crossing-detection pass. The quantized
 projection may differ from the exact rational point by less than 1 mm; testing the target segment
 again could otherwise create a false crossing.
 
