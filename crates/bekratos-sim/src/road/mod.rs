@@ -49,7 +49,7 @@ fn update_road_command_messages(mut messages: ResMut<Messages<RoadCommand>>) {
 mod tests {
     use bevy_app::{App, FixedUpdate};
     use bevy_ecs::message::Messages;
-    use bevy_ecs::prelude::{MessageReader, MessageWriter, Res, ResMut, Resource};
+    use bevy_ecs::prelude::{MessageReader, MessageWriter, ResMut, Resource};
     use bevy_time::{TimePlugin, TimeUpdateStrategy};
     use std::time::Duration;
 
@@ -94,7 +94,7 @@ mod tests {
 
         let results = app.world().resource::<Messages<RoadCommandResult>>();
         assert_eq!(results.len(), 1);
-        assert_eq!(results.iter().next().unwrap().command_id.get(), 1);
+        assert_eq!(results.iter_current_update_messages().next().unwrap().command_id.get(), 1);
         assert!(results.iter().next().unwrap().result.is_ok());
     }
 
@@ -184,7 +184,7 @@ mod tests {
         app.world_mut().run_schedule(FixedUpdate);
 
         let results = app.world().resource::<Messages<RoadCommandResult>>();
-        let collected: Vec<_> = results.iter().collect();
+        let collected: Vec<_> = results.iter_current_update_messages().collect();
         assert_eq!(collected.len(), 2);
         assert_eq!(collected[0].command_id.get(), 77);
         assert_eq!(collected[0].result, Ok(RoadOutcome {
