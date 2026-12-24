@@ -161,7 +161,8 @@ impl RoadNetwork {
         let created_nodes = [start, end]
             .into_iter()
             .zip([start_node, end_node])
-            .filter_map(|(endpoint, node_id)| (!endpoint.snapped_to_node).then_some(node_id))
+            .filter(|(endpoint, _)| !endpoint.snapped_to_node)
+            .map(|(_, node_id)| node_id)
             .collect::<Vec<_>>();
 
         let next_revision = self.revision.checked_add(1).ok_or(RoadError::InvalidIntersection)?;
@@ -202,7 +203,8 @@ impl RoadNetwork {
 
         let removed_nodes = touched_nodes
             .iter()
-            .filter_map(|(node_id, node)| node.incident_segments().is_empty().then_some(*node_id))
+            .filter(|(_, node)| node.incident_segments().is_empty())
+            .map(|(node_id, _)| *node_id)
             .collect::<Vec<_>>();
         for node_id in &removed_nodes {
             touched_nodes.remove(node_id);
@@ -231,10 +233,9 @@ impl RoadNetwork {
         let snap_squared = i128::from(ROAD_SNAP_DISTANCE_MM).pow(2);
         let nearest = self
             .nodes()
-            .filter_map(|node| {
-                let distance = squared_distance(position, node.position());
-                (distance <= snap_squared).then_some((distance, node.id(), node.position()))
-            })
+            .map(|node| (squared_distance(position, node.position()), node))
+            .filter(|(distance, _)| *distance <= snap_squared)
+            .map(|(distance, node)| (distance, node.id(), node.position()))
             .min_by_key(|(distance, node_id, _)| (*distance, *node_id));
 
         match nearest {
@@ -413,18 +414,22 @@ pub(super) mod tests {
         end: WorldPos,
         id: u64,
     ) -> Result<RoadOutcome, RoadError> {
+        let revision = network.revision();
         let plan = network.plan(command(start, end, id))?;
         let outcome = network.apply(plan)?;
+        assert_eq!(network.revision(), revision + 1);
         assert_invariants(network);
         Ok(outcome)
     }
 
     fn remove(network: &mut RoadNetwork, segment_id: SegmentId) -> Result<RoadOutcome, RoadError> {
+        let revision = network.revision();
         let plan = network.plan(RoadCommand::RemoveSegment {
             id: RoadCommandId::new(500),
             segment_id,
         })?;
         let outcome = network.apply(plan)?;
+        assert_eq!(network.revision(), revision + 1);
         assert_invariants(network);
         Ok(outcome)
     }
@@ -442,7 +447,6 @@ pub(super) mod tests {
                     "incident set must contain only segments that reference this node"
                 );
             }
-            assert!(node.incident_segments().iter().all(|id| network.segment(*id).is_some()));
         }
 
         for segment in network.segments() {
@@ -674,6 +678,16 @@ pub(super) mod tests {
             p(10_000, 12_000),
             RoadError::InvalidIntersection,
         );
+    }
+
+
+    #[test]
+    fn endpoint_body_proximity_just_outside_four_metres_is_not_rejected() {
+        let mut network = RoadNetwork::default();
+        build(&mut network, p(0, 0), p(20_000, 0), 1).unwrap();
+        let outcome = build(&mut network, p(10_000, 4_001), p(10_000, 12_001), 2).unwrap();
+        assert_eq!(outcome.created_nodes, vec![NodeId::new(3), NodeId::new(4)]);
+        assert_invariants(&network);
     }
 
     #[test]
