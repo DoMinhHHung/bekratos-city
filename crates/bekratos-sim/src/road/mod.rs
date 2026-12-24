@@ -5,7 +5,8 @@
 
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::message::Messages;
-use bevy_ecs::prelude::{IntoScheduleConfigs, ResMut};
+use bevy_ecs::prelude::ResMut;
+use bevy_ecs::schedule::IntoScheduleConfigs;
 
 mod geometry;
 pub mod messages;
@@ -94,14 +95,20 @@ mod tests {
 
         let results = app.world().resource::<Messages<RoadCommandResult>>();
         assert_eq!(results.len(), 1);
-        assert_eq!(results.iter_current_update_messages().next().unwrap().command_id.get(), 1);
-        assert!(results.iter().next().unwrap().result.is_ok());
+        assert_eq!(
+            results.iter_current_update_messages().next().unwrap().command_id.get(),
+            1
+        );
+        assert!(results.iter_current_update_messages().next().unwrap().result.is_ok());
     }
 
     #[derive(Resource, Default)]
     struct CapturedResults(Vec<RoadCommandResult>);
 
-    fn write_commands_once(mut writer: MessageWriter<RoadCommand>, mut sent: bevy_ecs::prelude::Local<bool>) {
+    fn write_commands_once(
+        mut writer: MessageWriter<RoadCommand>,
+        mut sent: bevy_ecs::prelude::Local<bool>,
+    ) {
         if *sent {
             return;
         }
