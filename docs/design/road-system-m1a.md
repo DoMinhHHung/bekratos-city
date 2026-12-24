@@ -36,6 +36,11 @@ Not in M1a:
 M1a starts with straight, planar roads. The data model leaves room for additional
 `RoadGeometry` variants later without requiring the M1a implementation to support them.
 
+Implementation is staged. PR2 implements straight build/remove and temporarily rejects topology
+intersections that PR3 will later handle by splitting. PR3 adds endpoint-to-segment snapping,
+segment splitting, and shared crossing nodes. The ROAD_MAX_SPLITS_PER_COMMAND limit applies to
+PR3 split planning, not to PR2.
+
 ## 2. Coordinate contract
 
 ### 2.1 `WorldPos`
@@ -218,6 +223,9 @@ Invariants after every successful Apply:
 5. No pair of segments has a positive-length collinear overlap.
 6. Every position is inside the map bounds and has `y == 0`.
 7. IDs are unique, monotonic, and never reused.
+8. The only permitted intersection or touch between two segments is a shared endpoint node
+   referenced by both segments. A geometric crossing, positive-length overlap, or touch anywhere
+   else is invalid.
 
 Removing a segment removes it from both endpoint adjacency sets. Any endpoint node whose incident
 set becomes empty is removed from `nodes`. Nodes that still connect to another segment remain.
@@ -350,6 +358,7 @@ state changes.
 pub struct RoadPlan {
     // All fields are private. A plan can only be created by RoadNetwork::plan.
     base_revision: u64,
+    next_revision: u64,
     node_upserts: Vec<RoadNode>,
     segment_upserts: Vec<RoadSegment>,
     removed_segments: Vec<SegmentId>,
@@ -361,18 +370,23 @@ pub struct RoadPlan {
 
 impl RoadNetwork {
     pub fn plan(&self, command: RoadCommand) -> Result<RoadPlan, RoadError>;
-    pub fn apply(&mut self, plan: RoadPlan) -> Result<RoadOutcome, RoadError>;
+    pub(crate) fn apply(&mut self, plan: RoadPlan) -> Result<RoadOutcome, RoadError>;
 }
 ```
 
-The signatures above describe the later implementation contract; PR1 does not implement these
-operations.
+The signatures above describe the implementation contract; PR1 defined the types only. `plan` is
+public and read-only. `apply` is `pub(crate)`, so code outside `bekratos-sim` cannot obtain
+`ResMut<RoadNetwork>` and mutate authoritative topology directly.
 
 ### Plan
 
 - Reads the current `RoadNetwork` without mutating it.
-- Validates map bounds, planar height, endpoint resolution, minimum length, overlap, split count,
-  and all resulting topology invariants.
+- For `BuildStraight`, checks bounds and `y` first, resolves node snaps, then applies this exact
+  error precedence: `TooShort` → `Overlapping` → `InvalidIntersection`. `SegmentNotFound` applies
+  to removal commands.
+- PR2 validates endpoint-to-node snapping, minimum length, collinear overlap, body proximity
+  within 4 m (rejected, never snapped), and topology intersections. PR3 adds endpoint-to-body
+  snapping/splitting, unique split counting, and validation of all resulting split topology.
 - Computes every node/segment upsert and removal needed for the command.
 - Computes proposed IDs using local allocator copies; it does not advance the network allocators.
 - Captures the current `revision` in `base_revision`.
@@ -382,15 +396,17 @@ operations.
 
 - First compares `plan.base_revision` with the current network revision. If they differ, return
   `StalePlan` and do not mutate anything.
+- Once the revision check passes, Apply has no remaining fallible validation or geometry work.
 - Applies the already-validated removals/upserts in deterministic ID order.
-- Commits the plan's next-ID values and increments the network revision exactly once.
+- Commits the plan's next-ID values and its precomputed next revision, incrementing the network
+  revision exactly once.
 - Returns the committed `RoadOutcome`.
 - Does not run new geometry decisions or validation that could fail halfway through mutation.
 
 ### Command result contract
 
-For every consumed command, the later command-processing system publishes exactly one
-`RoadCommandResult`:
+The `SimulationSet::ApplyCommands` road command system processes commands sequentially and
+publishes exactly one `RoadCommandResult` for every consumed command:
 
 - Successful Plan + Apply produces
   `RoadCommandResult { command_id: command.id(), result: Ok(outcome) }`.
@@ -411,88 +427,108 @@ All geometry is evaluated in the horizontal `x/z` plane, with `y == 0`.
 
 ### 8.1 Endpoint resolution priority
 
-Resolve each requested endpoint independently and in this exact priority order:
+Resolve each requested endpoint independently in this order:
 
-1. **Bounds and height:** reject the input if either horizontal coordinate is outside the inclusive
-   `±ROAD_WORLD_BOUND_MM` bounds or if `y != 0`.
-2. **Existing nodes:** find nodes within `ROAD_SNAP_DISTANCE_MM` (4 m), using horizontal
-   squared Euclidean distance. Choose the nearest node; on an exact tie choose the smallest
-   `NodeId`. If any eligible node exists, this result takes priority over every segment candidate,
-   even if a segment is geometrically closer.
-3. **Existing segment bodies:** only when no node is within 4 m, evaluate eligible segment-body
-   projections as specified in Section 8.2. Choose the nearest projected candidate; on an exact tie
-   choose the smallest `SegmentId`.
-4. **Free point:** if neither a node nor a segment body is within 4 m, retain the original input
-   position as a new free endpoint.
+1. **Bounds and height:** reject the input if either horizontal coordinate is outside the
+   inclusive `±ROAD_WORLD_BOUND_MM` bounds or if `y != 0`.
+2. **Existing nodes:** find nodes within `ROAD_SNAP_DISTANCE_MM` (4 m), using horizontal squared
+   Euclidean distance. Choose the nearest node; on an exact tie choose the smallest `NodeId`. If
+   any eligible node exists, this node snap takes priority over segment-body proximity.
+3. Free point: if no node is within 4 m, retain the integer-mm input as the endpoint candidate.
+   PR2 does not snap an endpoint to an existing segment body. If its perpendicular projection
+   falls within 4 m of a segment interior, reject the command with InvalidIntersection as
+   specified in Section 8.2.
+4. PR3 extends endpoint resolution with deterministic segment-body projection only when no node
+   is within 4 m. It quantizes the projection as described in Section 9 and splits the target
+   segment.
 
 Node candidates are compared using squared integer distances. No square root, `f32`, `f64`, or
 floating-point epsilon is used.
 
-If the two resolved endpoints are the same existing node, reject with `TooShort` before checking
-whether they lie on a common segment. If they are distinct points that both lie on the same existing
-segment (including its two endpoint nodes), reject with `Overlapping`.
+If both endpoints resolve to the same existing node, reject with TooShort before checking
+overlap. The resolved endpoint positions are the snapped node positions or the original free
+integer-mm positions. Bounds/height checks precede every other build validation.
 
-### 8.2 Segment-body projection and snapping
+### 8.2 Segment-body proximity and projection
 
-For a candidate segment with horizontal endpoints `A` and `B`, let
-`D = B - A = (dx, dz)`, `len² = dx² + dz²`, and `P` be the requested endpoint. All
-intermediate calculations use `i128`.
+For a candidate segment with horizontal endpoints `A` and `B`, let `D = B - A = (dx, dz)`,
+`len² = dx² + dz²`, and `P` be a candidate endpoint. All intermediate calculations use `i128`.
 
-- Compute `dot = (P - A) · D`. A segment-body projection is eligible only when
-  `0 < dot < len²`; projections at or beyond either endpoint are not segment-body candidates.
-  Endpoint nodes are considered by the higher-priority node search.
+- Compute `dot = (P - A) · D`. The segment-body projection is interior only when
+  `0 < dot < len²`; projections at or beyond either endpoint are handled by endpoint-node snapping.
 - Compute `cross = dx * (P.z - A.z) - dz * (P.x - A.x)`.
-- **Filter before comparing candidates:** a candidate is within the 4 m snap radius only when
-  `cross² <= ROAD_SNAP_DISTANCE_MM² * len²`. Discard candidates that fail this test before
-  comparing their distances. This bounded filter is required to keep the later `i128`
-  cross-multiplication within range.
-- For the remaining candidates, compare perpendicular distances exactly as rational values:
-  candidate `a` is closer than candidate `b` when
-  `cross_a² * len_b² < cross_b² * len_a²`. If equal, select the smallest `SegmentId`.
-- The selected snap position is the orthogonal projection
-  `Q = A + (dot / len²) * D`. Quantize each horizontal coordinate to the nearest millimetre using
-  the same half-away-from-zero rule defined in Section 9; the resulting `WorldPos` has `y = 0`.
+- The endpoint is within the 4 m segment-body radius only when
+  `cross² <= ROAD_SNAP_DISTANCE_MM² * len²`.
+- PR2 uses this predicate only to reject endpoints whose projection is within 4 m of an existing
+  segment body with InvalidIntersection; PR2 never projects or snaps to a body.
+- PR3 uses the same bounded predicate before comparing eligible projections. It compares squared
+  perpendicular distances as exact rational values and breaks equal-distance ties by the smallest
+  SegmentId. It quantizes the selected orthogonal projection to the nearest millimetre using
+  the half-away-from-zero rule in Section 9, then splits the selected segment.
+- In PR3, a segment selected by endpoint-body snapping is excluded from that command's later
+  crossing-detection pass to avoid a false crossing caused by sub-millimetre projection
+  quantization.
 
-When a later implementation splits a segment because an endpoint snapped to its body, every
-segment selected by a segment-body snap of either endpoint is excluded from the same command's
-subsequent crossing-detection pass. The quantized
-projection may differ from the exact rational point by less than 1 mm; testing the target segment
-again could otherwise create a false crossing.
+The 4 m test is applied to the perpendicular projection within the segment interior, not to the
+distance from the endpoint to the nearest point on the finite segment. Endpoint proximity is
+resolved by the higher-priority node search.
 
-If both resolved endpoints lie on the same segment, whether on its body or at either endpoint,
-return `Overlapping`. If both endpoints resolve to the same node, `TooShort` takes precedence.
-All checks happen during Plan before any network mutation.
+### 8.3 Crossings and node pass-through
 
-### 8.3 Crossings
+PR2 does not create intersection nodes or split existing segments. It detects topology conflicts
+and rejects the entire build with InvalidIntersection when any of the following occurs:
 
-For every existing segment, test the submitted straight line against that segment in the x/z plane.
-A proper interior/interior crossing creates one shared node at the intersection and splits both
-segments. An intersection at one segment endpoint and the other segment's interior is a T-junction
-and splits only the segment whose interior is hit. Coincident endpoints are merged into one node.
+- The new segment properly crosses the interior of an existing segment.
+- The new segment ends on the interior of an existing segment (a T-junction).
+- The new segment passes through an existing node in the interior of the new segment.
+- A new endpoint's perpendicular projection lies within 4 m of an existing segment body but the
+  endpoint did not snap to a node.
+- The new segment touches an existing segment anywhere other than a shared node referenced by
+  both segments.
 
-A point shared by multiple intersecting segments is represented by one node, and every resulting
-segment references that node. Crossings are topological connections, not merely visual overpasses;
-grade-separated roads are outside M1a.
+Connecting two segments at a common node is valid when the new endpoint snaps to that exact
+existing `NodeId`. A touch at an endpoint coordinate is not enough by itself: the resulting
+topology must reference the same node.
+
+PR2 scans only existing segments whose bounding boxes can intersect the new segment's bounding
+box expanded by the 4 m body-proximity radius. Candidate collection is isolated behind one helper
+so a spatial index can replace the linear scan later.
+
+PR3 replaces these temporary rejections with deterministic shared-node creation and splitting.
+A proper interior/interior crossing splits both segments; a T-junction or endpoint-on-body split
+splits the affected existing segment; a point shared by multiple segments creates exactly one
+shared node. Crossings are topological connections, not visual overpasses; grade-separated roads
+remain outside M1a.
 
 ### 8.4 Overlap and short-piece rejection
 
-- Two collinear segments may meet at a single endpoint.
-- Any positive-length collinear overlap is rejected as `Overlapping`; M1a does not silently merge
-  duplicate/overlaid road length.
-- The original requested road and every piece created by snapping or splitting must be at least
-  8,000 mm long. Otherwise reject the entire command as `TooShort`.
-- The 32-split limit counts unique split/intersection points introduced by one command. If the
-  count would exceed 32, reject the entire command as `TooManySplits`.
-- If intersection quantization collapses distinct geometry into invalid or zero-length topology,
-  reject the entire command as `InvalidIntersection`.
+- Two collinear segments may meet at exactly one shared topological node; this is valid.
+- Any positive-length collinear overlap is rejected as Overlapping; M1a does not silently merge
+  duplicate or overlaid road length.
+- If both resolved endpoints lie on the same existing segment, including that segment's two
+  endpoint nodes, reject as Overlapping. If both endpoints resolve to the same node,
+  TooShort takes precedence.
+- The requested road and the final snapped road must be at least 8,000 mm long. Otherwise reject
+  the entire command as TooShort.
+- The error precedence for a build command is exactly: bounds/y -> node snap resolution ->
+  TooShort -> Overlapping -> InvalidIntersection.
+- PR2 rejects intersections instead of introducing split points, so TooManySplits is not
+  evaluated in PR2.
+- PR3 counts every unique split point introduced by one command: proper crossings, endpoints
+  snapped to segment bodies, and existing nodes passed through by the new segment. Coincident
+  points are deduplicated and count once. More than 32 unique points returns TooManySplits.
+- If PR3 intersection quantization creates invalid topology, the entire command is rejected as
+  InvalidIntersection.
 
-All these conditions are checked during Plan, before any node, segment, allocator, or revision is
-changed.
+All conditions are checked during Plan, before any node, segment, allocator, or revision changes.
 
 ## 9. Deterministic integer intersection math
 
 The authoritative model uses integer millimetres. Segment orientation and intersection calculations
-must not use `f32` or `f64`.
+must not use `f32` or `f64`. PR2 uses integer `i128` orientation, segment-intersection, and
+squared-distance predicates to detect and reject invalid topology; it does not create or quantize
+interior intersection points. PR3 uses rational `i128` intersection calculations and the
+quantization rules below when it creates split nodes.
 
 Use `i128` for:
 
@@ -575,8 +611,8 @@ and publish phases remain serviceable.
 
 All criteria below are required before M1a can be marked Done:
 
-1. A three-arm junction produces exactly **4 nodes and 3 segments**.
-2. A four-way crossing produces exactly **5 nodes and 4 segments**.
+1. After PR3, a three-arm junction produces exactly **4 nodes and 3 segments**.
+2. After PR3, a four-way crossing produces exactly **5 nodes and 4 segments**.
 3. The same initial network plus the same ordered command sequence produces identical nodes,
    segments, stable IDs, adjacency, and outcomes.
 4. Every consumed command produces exactly one `RoadCommandResult`; callers distinguish commands
@@ -586,14 +622,16 @@ All criteria below are required before M1a can be marked Done:
 5. A valid road build command can be applied while paused, without advancing the simulation clock.
 6. Removing a segment deletes each endpoint node that becomes isolated and preserves endpoint nodes
    that still have incident segments.
-7. Minimum length, bounds, positive-length overlap, snap ties, split limit, and integer intersection
-   edge cases have headless tests.
-8. For an existing segment from `(0, 0)` to `(40_000, 39_999)` in the `(x, z)` plane, build
-   separately from `(40_000, 0)` to each of `(20_003, 19_997)` and
+7. PR2 covers minimum length, bounds, positive-length overlap, node-snap ties, rejection of
+   intersections, and unchanged state on every rejected build. PR3 adds split-limit and integer
+   intersection/quantization edge cases.
+8. PR3 projection regression: for an existing segment from `(0, 0)` to `(40_000, 39_999)` in
+   the `(x, z)` plane, build separately from `(40_000, 0)` to each of `(20_003, 19_997)` and
    `(19_997, 20_003)`. Both cases snap the second endpoint to the segment body and produce exactly
    **4 nodes and 3 segments**.
-9. When an endpoint snaps to the segment body at a point 5 m from an existing segment endpoint,
-   the command returns `Err(RoadError::TooShort)` and leaves the whole `RoadNetwork` unchanged.
+9. PR3 short-piece regression: when an endpoint snaps to the segment body at a point 5 m from an
+   existing segment endpoint, the command returns `Err(RoadError::TooShort)` and leaves the whole
+   `RoadNetwork` unchanged.
 10. Tests require no window, renderer, camera, or Presentation plugin.
 
 ## 12. Implementation PR sequence
@@ -619,28 +657,43 @@ and include only its stated simulation scope plus tests/docs needed for that sco
 
 ### PR2 — Straight build and remove
 
-- Implement deterministic straight segment construction and removal.
-- Implement endpoint-to-node snapping, map bounds, 8 m minimum length, and overlap rejection.
-- Implement the complete Plan → Apply atomicity contract and publish exactly one
-  `RoadCommandResult` for each command.
-- Remove isolated endpoint nodes when a segment is deleted.
-- Add headless tests for endpoints, connected roads, removal cleanup, bounds, minimum length,
-  overlap rejection, ID stability, and unchanged state on rejected commands.
+- Implement deterministic straight-segment construction and removal in bekratos-sim.
+- Implement endpoint-to-node snapping, inclusive map bounds, y == 0, the 8 m minimum length,
+  and deterministic snap ties.
+- Reject positive-length collinear overlap, including a new segment whose two endpoints lie on
+  the same existing segment; allow a single shared-node touch.
+- Temporarily reject proper crossings, T-junctions, new segments passing through existing nodes,
+  and endpoints within 4 m of a segment body that did not snap to a node, all as
+  InvalidIntersection. PR2 does not split or snap to segment bodies.
+- Implement the complete Plan -> Apply atomicity contract. RoadNetwork::plan is public and
+  read-only; RoadNetwork::apply is pub(crate), checks the revision first, and has no fallible
+  work after that check succeeds.
+- Process each command sequentially in SimulationSet::ApplyCommands: plan against the current
+  network, apply immediately, and emit exactly one result with the matching command_id.
+- Keep command processing active while paused; do not advance SimulationClock while paused.
+- Remove isolated endpoint nodes and preserve nodes still used by other segments. IDs are monotonic
+  and never reused.
+- Use i128 geometry predicates and early bounding-box rejection. Keep candidate-segment discovery
+  behind one helper; do not add a spatial index in PR2.
+- Add headless tests for basic build, node reuse, rejected-state immutability, all overlap cases,
+  intersections, removal cleanup, FIFO state visibility within a tick, controlled-time app updates,
+  boundary/snap/tie behavior, command-ID correlation, determinism, and pause behavior.
 
 ### PR3 — Split and crossing
 
-- Implement endpoint-to-node and endpoint-to-segment resolution using the priority and projection
-  rules in Sections 8.1–8.2, including deterministic ties and the bounded `i128` distance filter.
-- Implement endpoint-on-segment splitting and proper segment crossings. Exclude segments snapped
-  by either endpoint from the same command's crossing-detection pass.
+- Implement endpoint-to-node and endpoint-to-segment resolution using the deterministic priority
+  and projection rules in Sections 8.1–8.2.
+- Replace PR2's temporary InvalidIntersection rejections with endpoint-on-segment splitting,
+  proper crossing splits, and existing-node pass-through splits.
 - Implement shared intersection nodes, stable split identity, and deterministic segment/node ID
-  allocation for split operations.
-- Implement the 32-split command limit and `i128` intersection math/quantization.
+  allocation for all split operations.
+- Count unique split points across proper crossings, endpoint-to-body snaps, and existing nodes
+  passed through; deduplicate coincident points. Reject more than 32 unique split points with
+  TooManySplits.
+- Implement the rational i128 intersection math and half-away-from-zero millimetre quantization.
 - Add headless T-junction and four-way-crossing tests, plus collinear, endpoint-touch,
-  near-boundary, quantization, short-piece, and determinism regression cases.
-- Add both regression scenarios from Section 11: the two diagonal-projection cases must each
-  produce 4 nodes and 3 segments; the 5 m endpoint-short-piece case must return
-  `Err(RoadError::TooShort)` without changing the network.
-- Run the complete M1a acceptance suite. M1a is Done only when all criteria in Section 11 pass.
+  near-boundary, quantization, short-piece, split-limit, and determinism regression cases.
+- Add both projection regression scenarios from Section 11 and run the complete M1a acceptance
+  suite. M1a is Done only when all criteria in Section 11 pass.
 
 **M1b must not begin before PR1, PR2, and PR3 are merged and M1a is explicitly accepted.**
