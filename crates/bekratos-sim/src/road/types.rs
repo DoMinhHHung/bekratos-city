@@ -170,7 +170,6 @@ impl RoadSegment {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{NodeId, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos};
