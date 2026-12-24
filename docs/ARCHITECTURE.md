@@ -12,9 +12,10 @@ introducing game rules prematurely.
 ### Core
 
 The `src/core` directory contains shared application foundations: game-time controls (pause and
-speed), general map primitives, save/load boundaries, and cross-system communication contracts.
-Fixed-tick timing and ordered simulation phases are owned by `bekratos-sim`; Core does not install
-or order the simulation schedule.
+speed), save/load boundaries, and cross-system communication contracts. It does not own world
+coordinates, tiles, chunks, or map primitives. M2 will introduce tile/chunk data inside
+`bekratos-sim`. Fixed-tick timing and ordered simulation phases are owned by `bekratos-sim`; Core
+does not install or order the simulation schedule.
 
 Road-domain coordinates are not general Core map primitives: `WorldPos`, road IDs, road commands,
 command results, outcome payloads, and road validation errors belong to `bekratos-sim`. They must not be defined in
@@ -72,9 +73,11 @@ The road system follows the same strict boundary as every other authoritative si
    `bekratos-sim`.
 2. **UI sends commands only.** UI converts player input to `RoadCommand`; it never writes nodes,
    segments, adjacency sets, or ID allocators.
-3. **Simulation plans and applies.** The simulation validates a command against an immutable view
-   of the current network, produces a plan, and commits that plan only after validation succeeds.
-   A rejected or stale plan leaves the network unchanged.
+3. **Simulation plans and applies.** `RoadNetwork::plan` is a public, read-only operation that
+   validates a command against the current immutable network. `RoadNetwork::apply` is
+   `pub(crate)`, so application/UI code cannot mutate topology through `ResMut<RoadNetwork>`.
+   Apply checks `base_revision` first; after that check succeeds, no fallible validation or geometry
+   work remains. A rejected or stale plan leaves the network unchanged.
 4. **One correlated result per command.** Each consumed `RoadCommand` produces exactly one
    `RoadCommandResult` carrying the same `command_id` and either `Ok(RoadOutcome)` or
    `Err(RoadError)`. Callers correlate requests and responses only by `RoadCommandId`; FIFO
@@ -83,8 +86,9 @@ The road system follows the same strict boundary as every other authoritative si
 5. **Presentation reads outcomes and state.** Presentation reads committed `RoadCommandResult`
    messages and read-only road state to project meshes. `RoadOutcome` is only the success payload,
    not a separate message. Presentation does not decide whether an edit is valid.
-6. **Headless behavior is complete behavior.** Road construction, removal, snapping, splitting,
-   crossing detection, and validation must work in simulation tests without a window or renderer.
+6. **Headless behavior is complete behavior.** Road construction, removal, node snapping, and
+   validation are exercised in PR2; segment splitting and crossing resolution are added in PR3.
+   All of this behavior must work in simulation tests without a window or renderer.
 
 The road command boundary is independent of simulation advancement. The simulation-owned
 `SimulationRunning` resource gates `SimulationSet::Advance` and the clock-update system;
@@ -127,7 +131,9 @@ See [M1a acceptance criteria](MILESTONES.md#m1a--road-simulation-headless) and t
 3. Core may provide shared primitives and infrastructure; it must not depend on presentation and
    must not own road-domain coordinates or contracts.
 4. `bekratos-sim` may use only its three low-level Bevy dependencies and must never depend on the
-   game crate, presentation, rendering, or UI. Road-domain types and commands are defined here.
+   game crate, presentation, rendering, or UI. Road-domain types and commands are defined here. `RoadNetwork` keeps its fields private; any future
+serialization/deserialization in M6 must live inside `bekratos-sim` so it can access and validate
+the authoritative representation.
 5. Presentation may read simulation state and Core primitives; it owns only visual output.
 6. UI may read published state and submit typed commands; it must not write simulation state directly.
 7. Data asset loading validates schemas and bounds before content enters simulation state.
