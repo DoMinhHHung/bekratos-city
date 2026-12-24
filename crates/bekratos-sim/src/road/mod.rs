@@ -91,6 +91,7 @@ mod tests {
         let network = app.world().resource::<RoadNetwork>();
         assert_eq!(network.nodes().count(), 2);
         assert_eq!(network.segments().count(), 1);
+        super::plan::tests::assert_invariants(network);
         assert_eq!(app.world().resource::<SimulationClock>().tick(), 0);
 
         let results = app.world().resource::<Messages<RoadCommandResult>>();
@@ -174,6 +175,7 @@ mod tests {
         let network = app.world().resource::<RoadNetwork>();
         assert_eq!(network.nodes().count(), 3);
         assert_eq!(network.segments().count(), 2);
+        super::plan::tests::assert_invariants(network);
     }
 
     #[test]
@@ -201,5 +203,6 @@ mod tests {
         }));
         assert_eq!(collected[1].command_id.get(), 78);
         assert_eq!(collected[1].result, Err(super::RoadError::Overlapping));
+        super::plan::tests::assert_invariants(app.world().resource::<RoadNetwork>());
     }
 }
