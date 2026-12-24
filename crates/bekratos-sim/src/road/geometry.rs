@@ -24,10 +24,8 @@ pub(super) fn squared_distance(a: WorldPos, b: WorldPos) -> i128 {
 /// Returns true when P is on the closed segment A-B.
 pub(super) fn point_on_segment(p: WorldPos, a: WorldPos, b: WorldPos) -> bool {
     orientation(a, b, p) == 0
-        && p.x >= a.x.min(b.x)
-        && p.x <= a.x.max(b.x)
-        && p.z >= a.z.min(b.z)
-        && p.z <= a.z.max(b.z)
+        && (a.x.min(b.x)..=a.x.max(b.x)).contains(&p.x)
+        && (a.z.min(b.z)..=a.z.max(b.z)).contains(&p.z)
 }
 
 /// Returns true when the two closed segments have any geometric point in common.
