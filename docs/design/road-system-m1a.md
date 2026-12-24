@@ -67,13 +67,11 @@ Rules:
 - Convert to Bevy `f32` coordinates only in Presentation when building transforms or meshes.
   Never convert authoritative positions to floating point for snapping, topology, or validation.
 
-\```rust
+```rust
 pub const ROAD_WORLD_BOUND_MM: i64 = 16_000_000;
 pub const ROAD_SNAP_DISTANCE_MM: i64 = 4_000;
 pub const ROAD_MIN_SEGMENT_LENGTH_MM: i64 = 8_000;
 pub const ROAD_MAX_SPLITS_PER_COMMAND: usize = 32;
-\```
-
 ```
 
 The minimum length is evaluated in the horizontal `x/z` plane. Since M1 requires `y == 0`, no
