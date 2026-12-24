@@ -372,7 +372,7 @@ pub(super) fn process_road_commands(
     mut results: MessageWriter<RoadCommandResult>,
     mut network: ResMut<RoadNetwork>,
 ) {
-    for command in commands.read().copied().collect::<Vec<_>>() {
+    for command in commands.read().copied() {
         let result = network
             .plan(command)
             .and_then(|plan| network.apply(plan));
