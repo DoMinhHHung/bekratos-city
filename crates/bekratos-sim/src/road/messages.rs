@@ -9,10 +9,12 @@ use super::types::{NodeId, RoadTypeId, SegmentId, WorldPos};
 pub struct RoadCommandId(u64);
 
 impl RoadCommandId {
+    /// Creates a caller-assigned correlation identifier.
     pub const fn new(value: u64) -> Self {
         Self(value)
     }
 
+    /// Returns the numeric identifier value.
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -34,6 +36,7 @@ pub enum RoadCommand {
 }
 
 impl RoadCommand {
+    /// Returns the caller-assigned correlation identifier for this command.
     pub const fn id(self) -> RoadCommandId {
         match self {
             Self::BuildStraight { id, .. } | Self::RemoveSegment { id, .. } => id,
@@ -72,8 +75,8 @@ pub struct RoadCommandResult {
 
 #[cfg(test)]
 mod tests {
-    use super::{RoadCommand, RoadCommandId, RoadCommandResult, RoadError, RoadOutcome};
     use super::super::types::SegmentId;
+    use super::{RoadCommand, RoadCommandId, RoadCommandResult, RoadError, RoadOutcome};
 
     #[test]
     fn identical_command_payloads_are_correlated_by_command_id() {

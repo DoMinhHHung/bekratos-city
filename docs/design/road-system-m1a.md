@@ -235,7 +235,7 @@ order.
 pub struct RoadCommandId(u64);
 
 impl RoadCommandId {
-    pub const fn new(value: u64) -> Self;
+    pub const fn new(value: u64) -> Self {
         Self(value)
     }
 
@@ -256,6 +256,14 @@ pub enum RoadCommand {
         id: RoadCommandId,
         segment_id: SegmentId,
     },
+}
+
+impl RoadCommand {
+    pub const fn id(self) -> RoadCommandId {
+        match self {
+            Self::BuildStraight { id, .. } | Self::RemoveSegment { id, .. } => id,
+        }
+    }
 }
 ```
 
