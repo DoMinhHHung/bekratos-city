@@ -1,0 +1,181 @@
+//! Integer-only geometry predicates for straight road segments.
+//!
+//! Coordinates are bounded to +/-16 km. All products and squared comparisons therefore fit in
+//! i128 with ample headroom; no floating-point values participate in authoritative decisions.
+
+use super::types::WorldPos;
+
+/// Signed 2D orientation (cross product) of A->B and A->C in the x/z plane.
+pub(super) fn orientation(a: WorldPos, b: WorldPos, c: WorldPos) -> i128 {
+    let ab_x = i128::from(b.x) - i128::from(a.x);
+    let ab_z = i128::from(b.z) - i128::from(a.z);
+    let ac_x = i128::from(c.x) - i128::from(a.x);
+    let ac_z = i128::from(c.z) - i128::from(a.z);
+    ab_x * ac_z - ab_z * ac_x
+}
+
+/// Squared horizontal Euclidean distance.
+pub(super) fn squared_distance(a: WorldPos, b: WorldPos) -> i128 {
+    let dx = i128::from(a.x) - i128::from(b.x);
+    let dz = i128::from(a.z) - i128::from(b.z);
+    dx * dx + dz * dz
+}
+
+/// Returns true when P is on the closed segment A-B.
+pub(super) fn point_on_segment(p: WorldPos, a: WorldPos, b: WorldPos) -> bool {
+    orientation(a, b, p) == 0
+        && p.x >= a.x.min(b.x)
+        && p.x <= a.x.max(b.x)
+        && p.z >= a.z.min(b.z)
+        && p.z <= a.z.max(b.z)
+}
+
+/// Returns true when the two closed segments have any geometric point in common.
+pub(super) fn segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> bool {
+    let o1 = orientation(a, b, c);
+    let o2 = orientation(a, b, d);
+    let o3 = orientation(c, d, a);
+    let o4 = orientation(c, d, b);
+
+    if o1 == 0 && point_on_segment(c, a, b) {
+        return true;
+    }
+    if o2 == 0 && point_on_segment(d, a, b) {
+        return true;
+    }
+    if o3 == 0 && point_on_segment(a, c, d) {
+        return true;
+    }
+    if o4 == 0 && point_on_segment(b, c, d) {
+        return true;
+    }
+
+    opposite_signs(o1, o2) && opposite_signs(o3, o4)
+}
+
+/// Returns true when collinear segments overlap by a positive length.
+pub(super) fn positive_collinear_overlap(
+    a: WorldPos,
+    b: WorldPos,
+    c: WorldPos,
+    d: WorldPos,
+) -> bool {
+    if orientation(a, b, c) != 0 || orientation(a, b, d) != 0 {
+        return false;
+    }
+
+    let dx = (i128::from(b.x) - i128::from(a.x)).abs();
+    let dz = (i128::from(b.z) - i128::from(a.z)).abs();
+    let (a0, a1, c0, c1) = if dx >= dz {
+        (
+            i128::from(a.x.min(b.x)),
+            i128::from(a.x.max(b.x)),
+            i128::from(c.x.min(d.x)),
+            i128::from(c.x.max(d.x)),
+        )
+    } else {
+        (
+            i128::from(a.z.min(b.z)),
+            i128::from(a.z.max(b.z)),
+            i128::from(c.z.min(d.z)),
+            i128::from(c.z.max(d.z)),
+        )
+    };
+
+    a0.max(c0) < a1.min(c1)
+}
+
+/// Returns true when P projects into the open interior of A-B and is within radius_mm
+/// perpendicular distance of the segment body.
+pub(super) fn projection_within_radius(
+    p: WorldPos,
+    a: WorldPos,
+    b: WorldPos,
+    radius_mm: i64,
+) -> bool {
+    let dx = i128::from(b.x) - i128::from(a.x);
+    let dz = i128::from(b.z) - i128::from(a.z);
+    let px = i128::from(p.x) - i128::from(a.x);
+    let pz = i128::from(p.z) - i128::from(a.z);
+    let length_squared = dx * dx + dz * dz;
+    if length_squared == 0 {
+        return false;
+    }
+
+    let dot = px * dx + pz * dz;
+    if dot <= 0 || dot >= length_squared {
+        return false;
+    }
+
+    let cross = dx * pz - dz * px;
+    let radius = i128::from(radius_mm);
+    cross * cross <= radius * radius * length_squared
+}
+
+fn opposite_signs(a: i128, b: i128) -> bool {
+    (a < 0 && b > 0) || (a > 0 && b < 0)
+}
+
+/// Returns true when the segment A-B bounding box, expanded by padding_mm, intersects C-D.
+pub(super) fn expanded_bounds_intersect(
+    a: WorldPos,
+    b: WorldPos,
+    c: WorldPos,
+    d: WorldPos,
+    padding_mm: i64,
+) -> bool {
+    let padding = i128::from(padding_mm);
+    let min_ax = i128::from(a.x.min(b.x)) - padding;
+    let max_ax = i128::from(a.x.max(b.x)) + padding;
+    let min_az = i128::from(a.z.min(b.z)) - padding;
+    let max_az = i128::from(a.z.max(b.z)) + padding;
+
+    let min_cx = i128::from(c.x.min(d.x));
+    let max_cx = i128::from(c.x.max(d.x));
+    let min_cz = i128::from(c.z.min(d.z));
+    let max_cz = i128::from(c.z.max(d.z));
+
+    min_ax <= max_cx && min_cx <= max_ax && min_az <= max_cz && min_cz <= max_az
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        expanded_bounds_intersect, point_on_segment, positive_collinear_overlap,
+        projection_within_radius, segments_intersect, squared_distance,
+    };
+    use crate::road::types::WorldPos;
+
+    fn p(x: i64, z: i64) -> WorldPos {
+        WorldPos::new(x, 0, z)
+    }
+
+    #[test]
+    fn integer_geometry_predicates_cover_intersection_and_overlap() {
+        assert_eq!(squared_distance(p(0, 0), p(3, 4)), 25);
+        assert!(point_on_segment(p(5, 0), p(0, 0), p(10, 0)));
+        assert!(segments_intersect(p(0, 0), p(10, 10), p(0, 10), p(10, 0)));
+        assert!(segments_intersect(p(0, 0), p(10, 0), p(10, 0), p(20, 0)));
+        assert!(positive_collinear_overlap(p(0, 0), p(10, 0), p(5, 0), p(15, 0)));
+        assert!(!positive_collinear_overlap(p(0, 0), p(10, 0), p(10, 0), p(20, 0)));
+        assert!(!segments_intersect(p(0, 0), p(10, 0), p(0, 1), p(10, 1)));
+    }
+
+    #[test]
+    fn body_projection_uses_a_closed_four_metre_radius() {
+        assert!(projection_within_radius(p(5_000, 4_000), p(0, 0), p(10_000, 0), 4_000));
+        assert!(!projection_within_radius(p(5_000, 4_001), p(0, 0), p(10_000, 0), 4_000));
+        assert!(!projection_within_radius(p(0, 1), p(0, 0), p(10_000, 0), 4_000));
+        assert!(!projection_within_radius(p(10_000, 1), p(0, 0), p(10_000, 0), 4_000));
+    }
+
+    #[test]
+    fn candidate_bounds_include_the_requested_padding() {
+        assert!(expanded_bounds_intersect(
+            p(0, 0), p(10_000, 0), p(5_000, 4_000), p(5_000, 5_000), 4_000
+        ));
+        assert!(!expanded_bounds_intersect(
+            p(0, 0), p(10_000, 0), p(5_000, 4_001), p(5_000, 5_000), 4_000
+        ));
+    }
+}
