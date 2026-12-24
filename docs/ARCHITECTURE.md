@@ -17,7 +17,7 @@ Fixed-tick timing and ordered simulation phases are owned by `bekratos-sim`; Cor
 or order the simulation schedule.
 
 Road-domain coordinates are not general Core map primitives: `WorldPos`, road IDs, road commands,
-road outcomes, and road validation errors belong to `bekratos-sim`. They must not be defined in
+command results, outcome payloads, and road validation errors belong to `bekratos-sim`. They must not be defined in
 the game crate's `src/core`, UI, or presentation modules.
 
 ### Simulation
@@ -28,8 +28,8 @@ stable integration path. This crate owns domain data, validation, deterministic 
 and consequences of player or AI commands.
 
 For roads, that ownership includes `WorldPos`, `NodeId`, `SegmentId`, `RoadTypeId`,
-`RoadGeometry`, `RoadNode`, `RoadSegment`, `RoadNetwork`, `RoadCommand`, `RoadOutcome`,
-and `RoadError`. The canonical M1a contract is documented in
+`RoadGeometry`, `RoadNode`, `RoadSegment`, `RoadNetwork`, `RoadCommand`,
+`RoadCommandResult`, `RoadOutcome`, and `RoadError`. The canonical M1a contract is documented in
 [Road System — M1a](design/road-system-m1a.md).
 
 The simulation crate may depend only on Bevy's `bevy_app`, `bevy_ecs`, and `bevy_time`
@@ -43,8 +43,9 @@ then builds render-facing entities, meshes, materials, animations, and transient
 Presentation is a projection of authoritative data. A visual entity may be rebuilt or discarded
 without changing the simulated city.
 
-For roads, presentation may read `RoadNetwork` and `RoadOutcome` to build or update road meshes.
-It must not create, split, delete, or otherwise mutate road topology.
+For roads, Presentation may read `RoadNetwork` and successful `RoadOutcome` payloads carried by
+`RoadCommandResult` to build or update road meshes. `RoadOutcome` is not a message by itself.
+Presentation must not create, split, delete, or otherwise mutate road topology.
 
 ### UI
 
@@ -72,9 +73,13 @@ The road system follows the same strict boundary as every other authoritative si
 3. **Simulation plans and applies.** The simulation validates a command against an immutable view
    of the current network, produces a plan, and commits that plan only after validation succeeds.
    A rejected or stale plan leaves the network unchanged.
-4. **Presentation reads outcomes and state.** Presentation consumes committed `RoadOutcome`
-   messages and read-only road state to project meshes. It does not decide whether an edit is valid.
-5. **Headless behavior is complete behavior.** Road construction, removal, snapping, splitting,
+4. **One result per command.** Each consumed `RoadCommand` produces exactly one
+   `RoadCommandResult` carrying either `Ok(RoadOutcome)` or `Err(RoadError)`. A rejected
+   command leaves the complete `RoadNetwork` unchanged.
+5. **Presentation reads outcomes and state.** Presentation reads committed `RoadCommandResult`
+   messages and read-only road state to project meshes. `RoadOutcome` is only the success payload,
+   not a separate message. Presentation does not decide whether an edit is valid.
+6. **Headless behavior is complete behavior.** Road construction, removal, snapping, splitting,
    crossing detection, and validation must work in simulation tests without a window or renderer.
 
 The road command boundary is independent of simulation advancement. The simulation-owned
