@@ -8,13 +8,11 @@ use super::geometry::{
     expanded_bounds_intersect, point_on_segment, positive_collinear_overlap,
     projection_within_radius, segments_intersect, squared_distance,
 };
-use super::messages::{
-    RoadCommand, RoadCommandResult, RoadError, RoadOutcome,
-};
+use super::messages::{RoadCommand, RoadCommandResult, RoadError, RoadOutcome};
 use super::network::RoadNetwork;
 use super::types::{
-    NodeId, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos,
-    ROAD_MIN_SEGMENT_LENGTH_MM, ROAD_SNAP_DISTANCE_MM, ROAD_WORLD_BOUND_MM,
+    NodeId, ROAD_MIN_SEGMENT_LENGTH_MM, ROAD_SNAP_DISTANCE_MM, ROAD_WORLD_BOUND_MM, RoadGeometry,
+    RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos,
 };
 
 /// A validated description of one atomic network transition.
@@ -50,9 +48,7 @@ impl RoadNetwork {
                 road_type,
                 ..
             } => self.plan_build_straight(start, end, road_type),
-            RoadCommand::RemoveSegment { segment_id, .. } => {
-                self.plan_remove_segment(segment_id)
-            }
+            RoadCommand::RemoveSegment { segment_id, .. } => self.plan_remove_segment(segment_id),
         }
     }
 
@@ -165,7 +161,10 @@ impl RoadNetwork {
             .map(|(_, node_id)| node_id)
             .collect::<Vec<_>>();
 
-        let next_revision = self.revision.checked_add(1).ok_or(RoadError::InvalidIntersection)?;
+        let next_revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(RoadError::InvalidIntersection)?;
 
         Ok(RoadPlan {
             base_revision: self.revision,
@@ -185,9 +184,7 @@ impl RoadNetwork {
     }
 
     fn plan_remove_segment(&self, segment_id: SegmentId) -> Result<RoadPlan, RoadError> {
-        let segment = self
-            .segment(segment_id)
-            .ok_or(RoadError::SegmentNotFound)?;
+        let segment = self.segment(segment_id).ok_or(RoadError::SegmentNotFound)?;
         let start_node_id = segment.start_node();
         let end_node_id = segment.end_node();
 
@@ -252,21 +249,11 @@ impl RoadNetwork {
         }
     }
 
-    fn candidate_segments(
-        &self,
-        start: WorldPos,
-        end: WorldPos,
-    ) -> Vec<&RoadSegment> {
+    fn candidate_segments(&self, start: WorldPos, end: WorldPos) -> Vec<&RoadSegment> {
         self.segments()
             .filter(|segment| {
                 let (old_start, old_end) = self.segment_positions(segment);
-                expanded_bounds_intersect(
-                    start,
-                    end,
-                    old_start,
-                    old_end,
-                    ROAD_SNAP_DISTANCE_MM,
-                )
+                expanded_bounds_intersect(start, end, old_start, old_end, ROAD_SNAP_DISTANCE_MM)
             })
             .collect()
     }
@@ -356,13 +343,17 @@ fn validate_input_position(position: WorldPos) -> Result<(), RoadError> {
 
 fn allocate_node_id(next_id: &mut u64) -> Result<NodeId, RoadError> {
     let allocated = *next_id;
-    *next_id = (*next_id).checked_add(1).ok_or(RoadError::InvalidIntersection)?;
+    *next_id = (*next_id)
+        .checked_add(1)
+        .ok_or(RoadError::InvalidIntersection)?;
     Ok(NodeId::new(allocated))
 }
 
 fn allocate_segment_id(next_id: &mut u64) -> Result<SegmentId, RoadError> {
     let allocated = *next_id;
-    *next_id = next_id.checked_add(1).ok_or(RoadError::InvalidIntersection)?;
+    *next_id = next_id
+        .checked_add(1)
+        .ok_or(RoadError::InvalidIntersection)?;
     Ok(SegmentId::new(allocated))
 }
 
@@ -373,9 +364,7 @@ pub(super) fn process_road_commands(
     mut network: ResMut<RoadNetwork>,
 ) {
     for command in commands.read().copied() {
-        let result = network
-            .plan(command)
-            .and_then(|plan| network.apply(plan));
+        let result = network.plan(command).and_then(|plan| network.apply(plan));
         results.write(RoadCommandResult {
             command_id: command.id(),
             result,
@@ -386,13 +375,11 @@ pub(super) fn process_road_commands(
 #[cfg(test)]
 pub(super) mod tests {
     use super::{RoadNetwork, RoadPlan};
-    use crate::road::geometry::{
-        positive_collinear_overlap, segments_intersect, squared_distance,
-    };
+    use crate::road::geometry::{positive_collinear_overlap, segments_intersect, squared_distance};
     use crate::road::messages::{RoadCommand, RoadCommandId, RoadError, RoadOutcome};
     use crate::road::types::{
-        NodeId, RoadGeometry, RoadTypeId, SegmentId, WorldPos, ROAD_MIN_SEGMENT_LENGTH_MM,
-        ROAD_WORLD_BOUND_MM,
+        NodeId, ROAD_MIN_SEGMENT_LENGTH_MM, ROAD_WORLD_BOUND_MM, RoadGeometry, RoadTypeId,
+        SegmentId, WorldPos,
     };
 
     fn p(x: i64, z: i64) -> WorldPos {
@@ -441,7 +428,9 @@ pub(super) mod tests {
             assert!(position.x.abs() <= ROAD_WORLD_BOUND_MM);
             assert!(position.z.abs() <= ROAD_WORLD_BOUND_MM);
             for segment_id in node.incident_segments() {
-                let segment = network.segment(*segment_id).expect("incident segment exists");
+                let segment = network
+                    .segment(*segment_id)
+                    .expect("incident segment exists");
                 assert!(
                     segment.start_node() == node.id() || segment.end_node() == node.id(),
                     "incident set must contain only segments that reference this node"
@@ -452,7 +441,9 @@ pub(super) mod tests {
         for segment in network.segments() {
             assert_ne!(segment.start_node(), segment.end_node());
             assert_eq!(segment.geometry(), RoadGeometry::Straight);
-            let start = network.node(segment.start_node()).expect("start node exists");
+            let start = network
+                .node(segment.start_node())
+                .expect("start node exists");
             let end = network.node(segment.end_node()).expect("end node exists");
             assert!(start.incident_segments().contains(&segment.id()));
             assert!(end.incident_segments().contains(&segment.id()));
@@ -481,14 +472,12 @@ pub(super) mod tests {
                     second_end
                 ));
                 if segments_intersect(first_start, first_end, second_start, second_end) {
-                    let shared_node = [
-                        first.start_node(),
-                        first.end_node(),
-                    ]
-                    .into_iter()
-                    .any(|node_id| {
-                        node_id == second.start_node() || node_id == second.end_node()
-                    });
+                    let shared_node =
+                        [first.start_node(), first.end_node()]
+                            .into_iter()
+                            .any(|node_id| {
+                                node_id == second.start_node() || node_id == second.end_node()
+                            });
                     assert!(shared_node, "segments may intersect only at a shared node");
                 }
             }
@@ -540,7 +529,10 @@ pub(super) mod tests {
         build(&mut network, p(0, 0), p(8_000, 0), 1).unwrap();
         assert_invariants(&network);
         let before = network.clone();
-        assert_eq!(build(&mut network, p(30_000, 0), p(37_999, 0), 2), Err(RoadError::TooShort));
+        assert_eq!(
+            build(&mut network, p(30_000, 0), p(37_999, 0), 2),
+            Err(RoadError::TooShort)
+        );
         assert_eq!(network, before);
     }
 
@@ -601,7 +593,11 @@ pub(super) mod tests {
         let within = build(&mut network, p(20_000, 4_000), p(28_000, 4_000), 2).unwrap();
         assert_eq!(within.created_nodes, vec![NodeId::new(3)]);
         assert_eq!(
-            network.node(NodeId::new(2)).unwrap().incident_segments().len(),
+            network
+                .node(NodeId::new(2))
+                .unwrap()
+                .incident_segments()
+                .len(),
             2
         );
         assert_invariants(&network);
@@ -625,10 +621,10 @@ pub(super) mod tests {
     #[test]
     fn overlap_rejects_duplicate_partial_contained_and_reversed_segments() {
         let cases = [
-            (p(0, 0), p(20_000, 0)),       // exact duplicate
-            (p(10_000, 0), p(30_000, 0)),  // partial overlap
-            (p(-5_000, 0), p(25_000, 0)),  // contains the old segment
-            (p(20_000, 0), p(0, 0)),       // reversed duplicate
+            (p(0, 0), p(20_000, 0)),      // exact duplicate
+            (p(10_000, 0), p(30_000, 0)), // partial overlap
+            (p(-5_000, 0), p(25_000, 0)), // contains the old segment
+            (p(20_000, 0), p(0, 0)),      // reversed duplicate
         ];
 
         for (start, end) in cases {
@@ -701,7 +697,6 @@ pub(super) mod tests {
         );
     }
 
-
     #[test]
     fn endpoint_body_proximity_just_outside_four_metres_is_not_rejected() {
         let mut network = RoadNetwork::default();
@@ -736,7 +731,10 @@ pub(super) mod tests {
     fn remove_missing_segment_is_rejected_without_mutation() {
         let (mut network, _, _, _) = two_node_road();
         let before = network.clone();
-        assert_eq!(remove(&mut network, SegmentId::new(99)), Err(RoadError::SegmentNotFound));
+        assert_eq!(
+            remove(&mut network, SegmentId::new(99)),
+            Err(RoadError::SegmentNotFound)
+        );
         assert_eq!(network, before);
         assert_invariants(&network);
     }
@@ -783,7 +781,11 @@ pub(super) mod tests {
         for (start, end, expected) in [
             (p(0, 0), p(2_000, 0), RoadError::TooShort),
             (p(5_000, 0), p(15_000, 0), RoadError::Overlapping),
-            (p(10_000, -10_000), p(10_000, 10_000), RoadError::InvalidIntersection),
+            (
+                p(10_000, -10_000),
+                p(10_000, 10_000),
+                RoadError::InvalidIntersection,
+            ),
             (
                 p(0, ROAD_WORLD_BOUND_MM + 1),
                 p(8_000, ROAD_WORLD_BOUND_MM + 1),
@@ -798,7 +800,9 @@ pub(super) mod tests {
     fn planning_is_read_only() {
         let (network, _, _, _) = two_node_road();
         let before = network.clone();
-        let plan: RoadPlan = network.plan(command(p(20_000, 0), p(28_000, 0), 1)).unwrap();
+        let plan: RoadPlan = network
+            .plan(command(p(20_000, 0), p(28_000, 0), 1))
+            .unwrap();
         assert_eq!(network, before);
         assert_eq!(plan.base_revision, network.revision);
         assert_eq!(plan.outcome.created_segments, vec![SegmentId::new(2)]);
