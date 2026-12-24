@@ -207,7 +207,10 @@ impl RoadNetwork {
             touched_nodes.remove(node_id);
         }
 
-        let next_revision = self.revision.checked_add(1).ok_or(RoadError::InvalidIntersection)?;
+        let next_revision = self
+            .revision
+            .checked_add(1)
+            .ok_or(RoadError::InvalidIntersection)?;
 
         Ok(RoadPlan {
             base_revision: self.revision,
