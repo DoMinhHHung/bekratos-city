@@ -109,7 +109,7 @@ impl RoadNetwork {
         let candidates = self.candidate_segments(start.position, end.position);
 
         // Overlap is intentionally checked before every topology-intersection rejection.
-        for segment in &candidates {
+        for &segment in &candidates {
             let (old_start, old_end) = self.segment_positions(segment);
             if positive_collinear_overlap(start.position, end.position, old_start, old_end)
                 || (point_on_segment(start.position, old_start, old_end)
@@ -299,7 +299,7 @@ impl RoadNetwork {
             }
         }
 
-        for segment in candidates {
+        for &segment in candidates {
             let (old_start, old_end) = self.segment_positions(segment);
             if segments_intersect(start.position, end.position, old_start, old_end)
                 && !shares_endpoint_node(start, end, segment, old_start, old_end)
@@ -577,6 +577,17 @@ pub(super) mod tests {
         let before = network.clone();
         assert_eq!(
             build(&mut network, WorldPos::new(0, 1, 0), p(8_000, 0), 4),
+            Err(RoadError::OutOfBounds)
+        );
+        assert_eq!(network, before);
+        let before = network.clone();
+        assert_eq!(
+            build(
+                &mut network,
+                p(-ROAD_WORLD_BOUND_MM - 1, 0),
+                p(-ROAD_WORLD_BOUND_MM - 9_001, 0),
+                5
+            ),
             Err(RoadError::OutOfBounds)
         );
         assert_eq!(network, before);
