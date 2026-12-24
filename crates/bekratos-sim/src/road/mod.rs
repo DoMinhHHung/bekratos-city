@@ -84,7 +84,7 @@ mod tests {
             start: WorldPos::new(0, 0, 0),
             end: WorldPos::new(8_000, 0, 0),
             road_type: RoadTypeId::new(1),
-        });
+        }).expect("road command buffer is initialized");
 
         app.world_mut().run_schedule(FixedUpdate);
 
@@ -201,8 +201,12 @@ mod tests {
             end: WorldPos::new(8_000, 0, 0),
             road_type: RoadTypeId::new(1),
         };
-        app.world_mut().write_message(command(77));
-        app.world_mut().write_message(command(78));
+        app.world_mut()
+            .write_message(command(77))
+            .expect("road command buffer is initialized");
+        app.world_mut()
+            .write_message(command(78))
+            .expect("road command buffer is initialized");
         app.world_mut().run_schedule(FixedUpdate);
 
         let results = app.world().resource::<Messages<RoadCommandResult>>();
