@@ -617,12 +617,7 @@ pub(super) mod tests {
     fn requested_length_is_checked_before_snapping_can_stretch_the_segment() {
         let mut network = RoadNetwork::default();
         build(&mut network, p(0, 0), p(12_000, 0), 1).unwrap();
-        assert_rejected_unchanged(
-            &mut network,
-            p(3_000, 0),
-            p(9_000, 0),
-            RoadError::TooShort,
-        );
+        assert_rejected_unchanged(&mut network, p(3_000, 0), p(9_000, 0), RoadError::TooShort);
     }
 
     #[test]
