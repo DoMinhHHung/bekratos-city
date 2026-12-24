@@ -154,26 +154,64 @@ mod tests {
         assert!(point_on_segment(p(5, 0), p(0, 0), p(10, 0)));
         assert!(segments_intersect(p(0, 0), p(10, 10), p(0, 10), p(10, 0)));
         assert!(segments_intersect(p(0, 0), p(10, 0), p(10, 0), p(20, 0)));
-        assert!(positive_collinear_overlap(p(0, 0), p(10, 0), p(5, 0), p(15, 0)));
-        assert!(!positive_collinear_overlap(p(0, 0), p(10, 0), p(10, 0), p(20, 0)));
+        assert!(positive_collinear_overlap(
+            p(0, 0),
+            p(10, 0),
+            p(5, 0),
+            p(15, 0)
+        ));
+        assert!(!positive_collinear_overlap(
+            p(0, 0),
+            p(10, 0),
+            p(10, 0),
+            p(20, 0)
+        ));
         assert!(!segments_intersect(p(0, 0), p(10, 0), p(0, 1), p(10, 1)));
     }
 
     #[test]
     fn body_projection_uses_a_closed_four_metre_radius() {
-        assert!(projection_within_radius(p(5_000, 4_000), p(0, 0), p(10_000, 0), 4_000));
-        assert!(!projection_within_radius(p(5_000, 4_001), p(0, 0), p(10_000, 0), 4_000));
-        assert!(!projection_within_radius(p(0, 1), p(0, 0), p(10_000, 0), 4_000));
-        assert!(!projection_within_radius(p(10_000, 1), p(0, 0), p(10_000, 0), 4_000));
+        assert!(projection_within_radius(
+            p(5_000, 4_000),
+            p(0, 0),
+            p(10_000, 0),
+            4_000
+        ));
+        assert!(!projection_within_radius(
+            p(5_000, 4_001),
+            p(0, 0),
+            p(10_000, 0),
+            4_000
+        ));
+        assert!(!projection_within_radius(
+            p(0, 1),
+            p(0, 0),
+            p(10_000, 0),
+            4_000
+        ));
+        assert!(!projection_within_radius(
+            p(10_000, 1),
+            p(0, 0),
+            p(10_000, 0),
+            4_000
+        ));
     }
 
     #[test]
     fn candidate_bounds_include_the_requested_padding() {
         assert!(expanded_bounds_intersect(
-            p(0, 0), p(10_000, 0), p(5_000, 4_000), p(5_000, 5_000), 4_000
+            p(0, 0),
+            p(10_000, 0),
+            p(5_000, 4_000),
+            p(5_000, 5_000),
+            4_000
         ));
         assert!(!expanded_bounds_intersect(
-            p(0, 0), p(10_000, 0), p(5_000, 4_001), p(5_000, 5_000), 4_000
+            p(0, 0),
+            p(10_000, 0),
+            p(5_000, 4_001),
+            p(5_000, 5_000),
+            4_000
         ));
     }
 }
