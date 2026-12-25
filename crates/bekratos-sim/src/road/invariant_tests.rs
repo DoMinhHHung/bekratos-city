@@ -210,7 +210,7 @@ pub(crate) fn check_invariants(network: &RoadNetwork) -> Result<(), String> {
     Ok(())
 }
 
-fn assert_invariants(network: &RoadNetwork) {
+pub(crate) fn assert_invariants(network: &RoadNetwork) {
     if let Err(error) = check_invariants(network) {
         panic!("{error}");
     }
@@ -315,7 +315,7 @@ fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
                 let start_x = random_coordinate(&mut rng);
                 let start_z = random_coordinate(&mut rng);
                 let mut end_x = random_coordinate(&mut rng);
-                let mut end_z = random_coordinate(&mut rng);
+                let end_z = random_coordinate(&mut rng);
                 if squared_distance(
                     WorldPos::new(start_x, 0, start_z),
                     WorldPos::new(end_x, 0, end_z),
@@ -471,10 +471,11 @@ mod tests {
 
             eprintln!(
                 concat!(
-                    "road randomized seed={seed:#x}: success={}, OutOfBounds={}, ",
+                    "road randomized seed={:#x}: success={}, OutOfBounds={}, ",
                     "TooShort={}, Overlapping={}, TooManySplits={}, ",
                     "SegmentNotFound={}, InvalidIntersection={}, StalePlan={}"
                 ),
+                seed,
                 first.counts.success,
                 first.counts.out_of_bounds,
                 first.counts.too_short,
