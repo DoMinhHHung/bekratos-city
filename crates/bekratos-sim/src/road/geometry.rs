@@ -171,8 +171,8 @@ pub(super) fn expanded_bounds_intersect(
 #[cfg(test)]
 mod tests {
     use super::{
-        expanded_bounds_intersect, point_on_segment, positive_collinear_overlap,
-        projection_within_radius, segments_intersect, squared_distance,
+        expanded_bounds_intersect, point_on_segment, point_within_segment_radius,
+        positive_collinear_overlap, projection_within_radius, segments_intersect, squared_distance,
     };
     use crate::road::types::WorldPos;
 
@@ -225,6 +225,28 @@ mod tests {
             p(10_000, 1),
             p(0, 0),
             p(10_000, 0),
+            4_000
+        ));
+    }
+
+    #[test]
+    fn finite_segment_distance_includes_both_endpoint_regions() {
+        assert!(point_within_segment_radius(
+            p(0, 4_000),
+            p(0, 0),
+            p(20_000, 0),
+            4_000
+        ));
+        assert!(!point_within_segment_radius(
+            p(0, 4_001),
+            p(0, 0),
+            p(20_000, 0),
+            4_000
+        ));
+        assert!(point_within_segment_radius(
+            p(10_000, 4_000),
+            p(0, 0),
+            p(20_000, 0),
             4_000
         ));
     }
