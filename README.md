@@ -4,8 +4,9 @@
 creative freedom of *Cities: Skylines* and *Cities: Skylines II*. It is written in **Rust** with the
 **Bevy** game engine.
 
-The project is at its repository-foundation stage. The current work establishes architecture and
-tooling; it does not implement road editing, zoning, construction, citizens, or other gameplay.
+**Milestone status:** M0 — **Done**; M1a — **In Progress**. The current implementation work adds
+the headless road simulation in `bekratos-sim`; presentation and gameplay systems remain staged
+behind their owning milestones.
 
 ## Tech stack
 
@@ -20,7 +21,8 @@ tooling; it does not implement road editing, zoning, construction, citizens, or 
 
 The codebase is organized around four layers:
 
-- **Core** — application game-time controls (pause/speed), map primitives, persistence boundaries, and communication contracts.
+- **Core** — application game-time controls (pause/speed), persistence boundaries, and communication
+  contracts. World tiles and chunks will be owned by `bekratos-sim` when introduced in M2.
 - **Simulation** — authoritative city state, deterministic domain rules, and fixed-tick scheduling in the independent `bekratos-sim` crate.
 - **Presentation** — render entities, meshes, materials, animation, and visual effects derived from simulation state.
 - **UI** — HUD, player tools, and information panels that submit intent and display outcomes.
@@ -100,7 +102,10 @@ tests, and relevant platform checks before requesting review. Keep authoritative
 
 ## Milestone status
 
-The authoritative milestone states, scope, and acceptance criteria live in [Milestones](docs/MILESTONES.md).
+- **M0 — Foundation:** Done.
+- **M1a — Road Simulation (Headless):** In Progress.
+
+The authoritative milestone scope and acceptance criteria live in [Milestones](docs/MILESTONES.md).
 
 ## License
 

@@ -12,13 +12,12 @@ use super::types::{NodeId, RoadNode, RoadSegment, SegmentId};
 /// the read-only `adjacency` iterator.
 #[derive(Debug, Clone, PartialEq, Eq, Resource)]
 pub struct RoadNetwork {
-    nodes: BTreeMap<NodeId, RoadNode>,
-    segments: BTreeMap<SegmentId, RoadSegment>,
-    #[allow(dead_code)] // ID allocation is introduced with the PR that implements road edits.
-    next_node_id: u64,
-    #[allow(dead_code)] // ID allocation is introduced with the PR that implements road edits.
-    next_segment_id: u64,
-    revision: u64,
+    // Visible only within the road domain so its planner can prepare atomic upserts.
+    pub(super) nodes: BTreeMap<NodeId, RoadNode>,
+    pub(super) segments: BTreeMap<SegmentId, RoadSegment>,
+    pub(super) next_node_id: u64,
+    pub(super) next_segment_id: u64,
+    pub(super) revision: u64,
 }
 
 impl Default for RoadNetwork {
