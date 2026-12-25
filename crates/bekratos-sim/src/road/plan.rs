@@ -379,7 +379,6 @@ pub(super) fn process_road_commands(
 #[cfg(test)]
 pub(super) mod tests {
     use super::{RoadNetwork, RoadPlan};
-    use crate::road::geometry::{positive_collinear_overlap, segments_intersect, squared_distance};
     use crate::road::messages::{RoadCommand, RoadCommandId, RoadError, RoadOutcome};
     use crate::road::types::{
         NodeId, ROAD_MIN_SEGMENT_LENGTH_MM, ROAD_WORLD_BOUND_MM, RoadGeometry, RoadTypeId,
@@ -409,7 +408,7 @@ pub(super) mod tests {
         let plan = network.plan(command(start, end, id))?;
         let outcome = network.apply(plan)?;
         assert_eq!(network.revision(), revision + 1);
-        assert_invariants(network);
+        crate::road::invariant_tests::assert_invariants(network);
         Ok(outcome)
     }
 
@@ -423,69 +422,6 @@ pub(super) mod tests {
         assert_eq!(network.revision(), revision + 1);
         assert_invariants(network);
         Ok(outcome)
-    }
-
-    pub(crate) fn assert_invariants(network: &RoadNetwork) {
-        for node in network.nodes() {
-            let position = node.position();
-            assert_eq!(position.y, 0);
-            assert!(position.x.abs() <= ROAD_WORLD_BOUND_MM);
-            assert!(position.z.abs() <= ROAD_WORLD_BOUND_MM);
-            for segment_id in node.incident_segments() {
-                let segment = network
-                    .segment(*segment_id)
-                    .expect("incident segment exists");
-                assert!(
-                    segment.start_node() == node.id() || segment.end_node() == node.id(),
-                    "incident set must contain only segments that reference this node"
-                );
-            }
-        }
-
-        for segment in network.segments() {
-            assert_ne!(segment.start_node(), segment.end_node());
-            assert_eq!(segment.geometry(), RoadGeometry::Straight);
-            let start = network
-                .node(segment.start_node())
-                .expect("start node exists");
-            let end = network.node(segment.end_node()).expect("end node exists");
-            assert!(start.incident_segments().contains(&segment.id()));
-            assert!(end.incident_segments().contains(&segment.id()));
-            assert!(
-                squared_distance(start.position(), end.position())
-                    >= i128::from(ROAD_MIN_SEGMENT_LENGTH_MM).pow(2)
-            );
-            assert!(segment.id().get() < network.next_segment_id);
-        }
-
-        for node in network.nodes() {
-            assert!(node.id().get() < network.next_node_id);
-        }
-
-        let segments: Vec<_> = network.segments().collect();
-        for (index, first) in segments.iter().enumerate() {
-            let first_start = network.node(first.start_node()).unwrap().position();
-            let first_end = network.node(first.end_node()).unwrap().position();
-            for second in segments.iter().skip(index + 1) {
-                let second_start = network.node(second.start_node()).unwrap().position();
-                let second_end = network.node(second.end_node()).unwrap().position();
-                assert!(!positive_collinear_overlap(
-                    first_start,
-                    first_end,
-                    second_start,
-                    second_end
-                ));
-                if segments_intersect(first_start, first_end, second_start, second_end) {
-                    let shared_node =
-                        [first.start_node(), first.end_node()]
-                            .into_iter()
-                            .any(|node_id| {
-                                node_id == second.start_node() || node_id == second.end_node()
-                            });
-                    assert!(shared_node, "segments may intersect only at a shared node");
-                }
-            }
-        }
     }
 
     fn assert_rejected_unchanged(
@@ -505,7 +441,7 @@ pub(super) mod tests {
         let outcome = build(&mut network, p(0, 0), p(20_000, 0), 1).unwrap();
         assert_eq!(outcome.created_nodes, vec![NodeId::new(1), NodeId::new(2)]);
         assert_eq!(outcome.created_segments, vec![SegmentId::new(1)]);
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
         (network, SegmentId::new(1), NodeId::new(1), NodeId::new(2))
     }
 
@@ -517,7 +453,7 @@ pub(super) mod tests {
         assert_eq!(first.created_segments, vec![SegmentId::new(1)]);
         assert_eq!(network.nodes().count(), 2);
         assert_eq!(network.segments().count(), 1);
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
 
         let second = build(&mut network, p(8_000, 0), p(16_000, 0), 2).unwrap();
         assert_eq!(second.created_nodes, vec![NodeId::new(3)]);
@@ -779,7 +715,7 @@ pub(super) mod tests {
             let first = build(&mut network, p(0, 0), p(8_000, 0), 1).unwrap();
             let second = build(&mut network, p(8_000, 0), p(16_000, 0), 2).unwrap();
             let third = remove(&mut network, SegmentId::new(1)).unwrap();
-            assert_invariants(&network);
+            crate::road::invariant_tests::assert_invariants(&network);
             (network, vec![first, second, third])
         };
 
