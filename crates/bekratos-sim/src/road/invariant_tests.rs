@@ -3,8 +3,6 @@
 //! This module intentionally reimplements integer predicates. It must not import or call
 //! anything from road::geometry or road::plan; its job is to check their results independently.
 
-use std::collections::BTreeSet;
-
 use super::messages::{RoadCommand, RoadCommandId, RoadError, RoadOutcome};
 use super::network::RoadNetwork;
 use super::types::{
@@ -187,7 +185,6 @@ pub(crate) fn check_invariants(network: &RoadNetwork) -> Result<(), String> {
         }
     }
 
-    let clearance_squared = i128::from(ROAD_SNAP_DISTANCE_MM).pow(2);
     for node in network.nodes.values() {
         for segment in network.segments.values() {
             if segment.start_node() == node.id() || segment.end_node() == node.id() {
@@ -199,10 +196,6 @@ pub(crate) fn check_invariants(network: &RoadNetwork) -> Result<(), String> {
                 return Err("invariant 9: non-incident node is within or at 4 m of a finite segment".to_owned());
             }
         }
-    }
-
-    if clearance_squared <= 0 {
-        return Err("invariant 9: invalid clearance constant".to_owned());
     }
 
     Ok(())
