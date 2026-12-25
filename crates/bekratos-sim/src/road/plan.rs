@@ -1035,7 +1035,7 @@ pub(super) mod tests {
     fn snap_tie_chooses_the_smaller_node_id() {
         let mut network = RoadNetwork::default();
         build(&mut network, p(0, 0), p(8_000, 0), 1).unwrap();
-        let endpoint = network.resolve_node_endpoint(p(4_000, 0));
+        let endpoint = network.resolve_endpoint(p(4_000, 0)).unwrap();
         assert_eq!(endpoint.node_id, Some(NodeId::new(1)));
         assert_eq!(endpoint.position, p(0, 0));
     }
@@ -1077,46 +1077,199 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn crossing_t_junction_and_existing_node_pass_through_are_rejected() {
-        let mut crossing = RoadNetwork::default();
-        build(&mut crossing, p(0, 0), p(20_000, 0), 1).unwrap();
-        assert_rejected_unchanged(
-            &mut crossing,
+    fn proper_crossing_splits_both_roads_and_preserves_original_segment_id() {
+        let mut network = RoadNetwork::default();
+        build(&mut network, p(0, 0), p(20_000, 0), 1).unwrap();
+
+        let outcome = build(
+            &mut network,
             p(10_000, -10_000),
             p(10_000, 10_000),
-            RoadError::InvalidIntersection,
-        );
+            2,
+        )
+        .unwrap();
 
-        let mut t_junction = RoadNetwork::default();
-        build(&mut t_junction, p(0, 0), p(20_000, 0), 1).unwrap();
-        assert_rejected_unchanged(
-            &mut t_junction,
-            p(10_000, 0),
-            p(10_000, 10_000),
-            RoadError::InvalidIntersection,
+        assert_eq!(outcome.created_nodes, vec![NodeId::new(3), NodeId::new(4), NodeId::new(5)]);
+        assert_eq!(
+            outcome.created_segments,
+            vec![SegmentId::new(2), SegmentId::new(3), SegmentId::new(4)]
         );
-
-        let mut pass_through = RoadNetwork::default();
-        build(&mut pass_through, p(0, 0), p(10_000, 0), 1).unwrap();
-        build(&mut pass_through, p(10_000, 0), p(20_000, 0), 2).unwrap();
-        assert_rejected_unchanged(
-            &mut pass_through,
-            p(10_000, -10_000),
-            p(10_000, 10_000),
-            RoadError::InvalidIntersection,
-        );
+        assert_eq!(outcome.updated_segments, vec![SegmentId::new(1)]);
+        assert_eq!(network.nodes().count(), 5);
+        assert_eq!(network.segments().count(), 4);
+        assert_eq!(network.segment(SegmentId::new(1)).unwrap().start_node(), NodeId::new(1));
+        assert_eq!(network.segment(SegmentId::new(1)).unwrap().end_node(), NodeId::new(5));
+        assert_eq!(network.segment(SegmentId::new(2)).unwrap().start_node(), NodeId::new(5));
+        assert_eq!(network.segment(SegmentId::new(2)).unwrap().end_node(), NodeId::new(2));
+        crate::road::invariant_tests::assert_invariants(&network);
     }
 
     #[test]
-    fn an_endpoint_near_a_segment_body_without_node_snap_is_rejected() {
+    fn t_junction_endpoint_snaps_to_body_and_splits_existing_segment() {
         let mut network = RoadNetwork::default();
         build(&mut network, p(0, 0), p(20_000, 0), 1).unwrap();
-        assert_rejected_unchanged(
-            &mut network,
-            p(10_000, 4_000),
-            p(10_000, 12_000),
-            RoadError::InvalidIntersection,
+
+        let outcome = build(&mut network, p(10_000, 0), p(10_000, 10_000), 2).unwrap();
+
+        assert_eq!(outcome.created_nodes, vec![NodeId::new(3), NodeId::new(4)]);
+        assert_eq!(
+            outcome.created_segments,
+            vec![SegmentId::new(2), SegmentId::new(3)]
         );
+        assert_eq!(outcome.updated_segments, vec![SegmentId::new(1)]);
+        assert_eq!(network.nodes().count(), 4);
+        assert_eq!(network.segments().count(), 3);
+        assert_eq!(
+            network.node(NodeId::new(3)).unwrap().incident_segments().len(),
+            3
+        );
+        crate::road::invariant_tests::assert_invariants(&network);
+    }
+
+    #[test]
+    fn endpoint_body_snap_uses_nearest_projection_then_segment_id_tie_break() {
+        let mut network = RoadNetwork::default();
+        build(&mut network, p(0, 0), p(20_000, 0), 1).unwrap();
+        build(&mut network, p(0, 8_000), p(20_000, 8_000), 2).unwrap();
+
+        let start = network.resolve_endpoint(p(10_000, 4_000)).unwrap();
+        assert_eq!(start.body_segment_id, Some(SegmentId::new(1)));
+        assert_eq!(start.position, p(10_000, 0));
+
+        let outcome = build(&mut network, p(10_000, 4_000), p(10_000, 12_000), 3).unwrap();
+        assert_eq!(outcome.updated_segments, vec![SegmentId::new(1), SegmentId::new(2)]);
+        assert_eq!(
+            outcome.created_segments,
+            vec![SegmentId::new(3), SegmentId::new(4), SegmentId::new(5)]
+        );
+        assert_eq!(network.nodes().count(), 6);
+        assert_eq!(network.segments().count(), 5);
+        crate::road::invariant_tests::assert_invariants(&network);
+    }
+
+    #[test]
+    fn pass_through_existing_node_is_reused_and_new_road_is_split_once() {
+        let mut network = RoadNetwork::default();
+        build(&mut network, p(0, 0), p(10_000, 0), 1).unwrap();
+        build(&mut network, p(10_000, 0), p(20_000, 0), 2).unwrap();
+        build(&mut network, p(10_000, 0), p(20_000, 10_000), 3).unwrap();
+
+        let outcome = build(
+            &mut network,
+            p(10_000, -10_000),
+            p(10_000, 10_000),
+            4,
+        )
+        .unwrap();
+
+        assert_eq!(outcome.created_nodes, vec![NodeId::new(5), NodeId::new(6)]);
+        assert_eq!(outcome.created_segments, vec![SegmentId::new(4), SegmentId::new(5)]);
+        assert!(outcome.updated_segments.is_empty());
+        assert_eq!(
+            network.node(NodeId::new(2)).unwrap().incident_segments().len(),
+            5
+        );
+        assert_eq!(network.nodes().count(), 6);
+        assert_eq!(network.segments().count(), 5);
+        crate::road::invariant_tests::assert_invariants(&network);
+    }
+
+    #[test]
+    fn 32_unique_split_points_are_accepted_and_33_are_rejected_atomically() {
+        let make_parallel_roads = |count: usize| {
+            let mut network = RoadNetwork::default();
+            for index in 0..count {
+                let x = 10_000 + i64::try_from(index).unwrap() * 15_000;
+                build(
+                    &mut network,
+                    p(x, -10_000),
+                    p(x, 10_000),
+                    u64::try_from(index + 1).unwrap(),
+                )
+                .unwrap();
+            }
+            network
+        };
+
+        let mut thirty_two = make_parallel_roads(32);
+        let outcome = build(&mut thirty_two, p(0, 0), p(500_000, 0), 100).unwrap();
+        assert_eq!(outcome.updated_segments.len(), 32);
+        assert_eq!(outcome.created_nodes.len(), 34);
+        assert_eq!(outcome.created_segments.len(), 65);
+        assert_eq!(outcome.created_segments[0], SegmentId::new(33));
+        assert_eq!(outcome.created_segments[31], SegmentId::new(64));
+        assert_eq!(outcome.created_segments[32], SegmentId::new(65));
+        assert_eq!(outcome.created_segments[64], SegmentId::new(97));
+        crate::road::invariant_tests::assert_invariants(&thirty_two);
+
+        let mut thirty_three = make_parallel_roads(33);
+        let before = thirty_three.clone();
+        assert_eq!(
+            build(&mut thirty_three, p(0, 0), p(500_000, 0), 101),
+            Err(RoadError::TooManySplits)
+        );
+        assert_eq!(thirty_three, before);
+        crate::road::invariant_tests::assert_invariants(&thirty_three);
+    }
+
+    #[test]
+    fn exact_eight_metre_split_pieces_are_valid_and_one_millimetre_short_is_rejected() {
+        let mut exact = RoadNetwork::default();
+        build(&mut exact, p(0, 0), p(20_000, 0), 1).unwrap();
+        let outcome = build(&mut exact, p(8_000, -10_000), p(8_000, 10_000), 2).unwrap();
+        assert_eq!(outcome.updated_segments, vec![SegmentId::new(1)]);
+        crate::road::invariant_tests::assert_invariants(&exact);
+
+        let mut short = RoadNetwork::default();
+        build(&mut short, p(0, 0), p(20_000, 0), 1).unwrap();
+        let before = short.clone();
+        assert_eq!(
+            build(&mut short, p(7_999, -10_000), p(7_999, 10_000), 2),
+            Err(RoadError::TooShort)
+        );
+        assert_eq!(short, before);
+        crate::road::invariant_tests::assert_invariants(&short);
+
+        let mut exact_new_piece = RoadNetwork::default();
+        build(&mut exact_new_piece, p(0, 0), p(20_000, 0), 1).unwrap();
+        build(&mut exact_new_piece, p(10_000, -8_000), p(10_000, 12_000), 2).unwrap();
+        crate::road::invariant_tests::assert_invariants(&exact_new_piece);
+
+        let mut short_new_piece = RoadNetwork::default();
+        build(&mut short_new_piece, p(0, 0), p(20_000, 0), 1).unwrap();
+        let before = short_new_piece.clone();
+        assert_eq!(
+            build(
+                &mut short_new_piece,
+                p(10_000, -7_999),
+                p(10_000, 12_001),
+                2,
+            ),
+            Err(RoadError::TooShort)
+        );
+        assert_eq!(short_new_piece, before);
+        crate::road::invariant_tests::assert_invariants(&short_new_piece);
+    }
+
+    #[test]
+    fn both_dead_end_construction_orders_follow_node_clearance_contract() {
+        let mut long_first = RoadNetwork::default();
+        build(&mut long_first, p(0, 0), p(40_000, 0), 1).unwrap();
+        let accepted = build(&mut long_first, p(20_000, 20_000), p(20_000, 1), 2).unwrap();
+        assert_eq!(accepted.updated_segments, vec![SegmentId::new(1)]);
+        assert_eq!(long_first.nodes().count(), 4);
+        assert_eq!(long_first.segments().count(), 3);
+        crate::road::invariant_tests::assert_invariants(&long_first);
+
+        let mut dead_end_first = RoadNetwork::default();
+        build(&mut dead_end_first, p(20_000, 20_000), p(20_000, 1), 1).unwrap();
+        let before = dead_end_first.clone();
+        assert_eq!(
+            build(&mut dead_end_first, p(0, 0), p(40_000, 0), 2),
+            Err(RoadError::InvalidIntersection)
+        );
+        assert_eq!(dead_end_first, before);
+        crate::road::invariant_tests::assert_invariants(&dead_end_first);
     }
 
     #[test]
