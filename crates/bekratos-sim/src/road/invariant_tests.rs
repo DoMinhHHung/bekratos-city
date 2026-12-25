@@ -6,8 +6,8 @@
 use super::messages::{RoadCommand, RoadCommandId, RoadError, RoadOutcome};
 use super::network::RoadNetwork;
 use super::types::{
-    NodeId, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos,
-    ROAD_MIN_SEGMENT_LENGTH_MM, ROAD_SNAP_DISTANCE_MM, ROAD_WORLD_BOUND_MM,
+    NodeId, ROAD_MIN_SEGMENT_LENGTH_MM, ROAD_SNAP_DISTANCE_MM, ROAD_WORLD_BOUND_MM, RoadGeometry,
+    RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos,
 };
 
 fn orient(a: WorldPos, b: WorldPos, c: WorldPos) -> i128 {
@@ -184,7 +184,7 @@ pub(crate) fn check_invariants(network: &RoadNetwork) -> Result<(), String> {
                     || first.end_node() == second.end_node();
                 if !shared_endpoint {
                     return Err(
-                        "invariant 8: segments touch without a shared endpoint node".to_owned(),
+                        "invariant 8: segments touch without a shared endpoint node".to_owned()
                     );
                 }
             }
@@ -248,7 +248,11 @@ struct XorShift64(u64);
 
 impl XorShift64 {
     fn new(seed: u64) -> Self {
-        Self(if seed == 0 { 0x9e37_79b9_7f4a_7c15 } else { seed })
+        Self(if seed == 0 {
+            0x9e37_79b9_7f4a_7c15
+        } else {
+            seed
+        })
     }
 
     fn next(&mut self) -> u64 {
@@ -369,14 +373,18 @@ fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
         next_command_id += 1;
     }
 
-    SequenceRun { network, results, counts }
+    SequenceRun {
+        network,
+        results,
+        counts,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        assert_invariants, check_invariants, run_seeded_sequence, RoadNetwork, RoadNode,
-        RoadSegment, RoadTypeId, NodeId, SegmentId, WorldPos,
+        NodeId, RoadNetwork, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos,
+        assert_invariants, check_invariants, run_seeded_sequence,
     };
     use crate::road::types::RoadGeometry;
 
@@ -399,7 +407,9 @@ mod tests {
 
         network.nodes.insert(start_id, start);
         network.nodes.insert(end_id, end);
-        network.nodes.insert(near_id, RoadNode::new(near_id, p(10_000, 1)));
+        network
+            .nodes
+            .insert(near_id, RoadNode::new(near_id, p(10_000, 1)));
         network.segments.insert(
             segment_id,
             RoadSegment::new(
@@ -464,9 +474,18 @@ mod tests {
             let first = run_seeded_sequence(seed, 240);
             let second = run_seeded_sequence(seed, 240);
 
-            assert_eq!(first.network, second.network, "network differs for seed {seed}");
-            assert_eq!(first.results, second.results, "outcomes differ for seed {seed}");
-            assert_eq!(first.counts, second.counts, "result counts differ for seed {seed}");
+            assert_eq!(
+                first.network, second.network,
+                "network differs for seed {seed}"
+            );
+            assert_eq!(
+                first.results, second.results,
+                "outcomes differ for seed {seed}"
+            );
+            assert_eq!(
+                first.counts, second.counts,
+                "result counts differ for seed {seed}"
+            );
             assert_invariants(&first.network);
 
             eprintln!(
@@ -509,7 +528,10 @@ mod tests {
             end: p(40_000, 0),
             road_type: RoadTypeId::new(1),
         });
-        assert_eq!(result, Err(crate::road::messages::RoadError::InvalidIntersection));
+        assert_eq!(
+            result,
+            Err(crate::road::messages::RoadError::InvalidIntersection)
+        );
         assert_eq!(network, before);
         assert_invariants(&network);
     }
