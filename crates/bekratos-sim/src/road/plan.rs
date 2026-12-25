@@ -381,8 +381,7 @@ pub(super) mod tests {
     use super::{RoadNetwork, RoadPlan};
     use crate::road::messages::{RoadCommand, RoadCommandId, RoadError, RoadOutcome};
     use crate::road::types::{
-        NodeId, ROAD_MIN_SEGMENT_LENGTH_MM, ROAD_WORLD_BOUND_MM, RoadGeometry, RoadTypeId,
-        SegmentId, WorldPos,
+        NodeId, ROAD_WORLD_BOUND_MM, RoadTypeId, SegmentId, WorldPos,
     };
 
     fn p(x: i64, z: i64) -> WorldPos {
@@ -420,7 +419,7 @@ pub(super) mod tests {
         })?;
         let outcome = network.apply(plan)?;
         assert_eq!(network.revision(), revision + 1);
-        assert_invariants(network);
+        crate::road::invariant_tests::assert_invariants(network);
         Ok(outcome)
     }
 
@@ -433,7 +432,7 @@ pub(super) mod tests {
         let before = network.clone();
         assert_eq!(build(network, start, end, 90), Err(expected));
         assert_eq!(*network, before);
-        assert_invariants(network);
+        crate::road::invariant_tests::assert_invariants(network);
     }
 
     fn two_node_road() -> (RoadNetwork, SegmentId, NodeId, NodeId) {
@@ -460,14 +459,14 @@ pub(super) mod tests {
         assert_eq!(second.created_segments, vec![SegmentId::new(2)]);
         assert_eq!(network.nodes().count(), 3);
         assert_eq!(network.segments().count(), 2);
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
     }
 
     #[test]
     fn exact_minimum_length_is_valid_and_one_millimetre_short_is_rejected() {
         let mut network = RoadNetwork::default();
         build(&mut network, p(0, 0), p(8_000, 0), 1).unwrap();
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
         let before = network.clone();
         assert_eq!(
             build(&mut network, p(30_000, 0), p(37_999, 0), 2),
@@ -493,7 +492,7 @@ pub(super) mod tests {
             2,
         )
         .unwrap();
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
 
         let before = network.clone();
         assert_eq!(
@@ -540,13 +539,13 @@ pub(super) mod tests {
                 .len(),
             2
         );
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
 
         let mut separate = RoadNetwork::default();
         build(&mut separate, p(0, 0), p(20_000, 0), 1).unwrap();
         let outside = build(&mut separate, p(20_000, 4_001), p(28_000, 4_001), 2).unwrap();
         assert_eq!(outside.created_nodes, vec![NodeId::new(3), NodeId::new(4)]);
-        assert_invariants(&separate);
+        crate::road::invariant_tests::assert_invariants(&separate);
     }
 
     #[test]
@@ -598,7 +597,7 @@ pub(super) mod tests {
         build(&mut network, p(8_000, 0), p(16_000, 0), 2).unwrap();
         assert_eq!(network.nodes().count(), 3);
         assert_eq!(network.segments().count(), 2);
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
     }
 
     #[test]
@@ -650,7 +649,7 @@ pub(super) mod tests {
         build(&mut network, p(0, 0), p(20_000, 0), 1).unwrap();
         let outcome = build(&mut network, p(10_000, 4_001), p(10_000, 12_001), 2).unwrap();
         assert_eq!(outcome.created_nodes, vec![NodeId::new(3), NodeId::new(4)]);
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
     }
 
     #[test]
@@ -665,13 +664,13 @@ pub(super) mod tests {
         assert!(network.node(NodeId::new(2)).is_some());
         assert_eq!(network.nodes().count(), 2);
         assert_eq!(network.segments().count(), 1);
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
 
         let outcome = remove(&mut network, SegmentId::new(2)).unwrap();
         assert_eq!(outcome.removed_nodes, vec![NodeId::new(2), NodeId::new(3)]);
         assert_eq!(network.nodes().count(), 0);
         assert_eq!(network.segments().count(), 0);
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
     }
 
     #[test]
@@ -683,7 +682,7 @@ pub(super) mod tests {
             Err(RoadError::SegmentNotFound)
         );
         assert_eq!(network, before);
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
     }
 
     #[test]
@@ -694,7 +693,7 @@ pub(super) mod tests {
         let outcome = build(&mut network, p(20_000, 0), p(28_000, 0), 2).unwrap();
         assert_eq!(outcome.created_nodes, vec![NodeId::new(3), NodeId::new(4)]);
         assert_eq!(outcome.created_segments, vec![SegmentId::new(2)]);
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
     }
 
     #[test]
@@ -705,7 +704,7 @@ pub(super) mod tests {
         let before = network.clone();
         assert_eq!(network.apply(stale), Err(RoadError::StalePlan));
         assert_eq!(network, before);
-        assert_invariants(&network);
+        crate::road::invariant_tests::assert_invariants(&network);
     }
 
     #[test]
