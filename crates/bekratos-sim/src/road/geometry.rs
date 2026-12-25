@@ -114,6 +114,38 @@ fn opposite_signs(a: i128, b: i128) -> bool {
     (a < 0 && b > 0) || (a > 0 && b < 0)
 }
 
+/// Returns true when P is at most radius_mm from the finite segment A-B.
+///
+/// Unlike the endpoint snap projection test, this includes both finite endpoint regions.
+pub(super) fn point_within_segment_radius(
+    p: WorldPos,
+    a: WorldPos,
+    b: WorldPos,
+    radius_mm: i64,
+) -> bool {
+    let dx = i128::from(b.x) - i128::from(a.x);
+    let dz = i128::from(b.z) - i128::from(a.z);
+    let px = i128::from(p.x) - i128::from(a.x);
+    let pz = i128::from(p.z) - i128::from(a.z);
+    let length_squared = dx * dx + dz * dz;
+    let radius_squared = i128::from(radius_mm).pow(2);
+
+    if length_squared == 0 {
+        return px * px + pz * pz <= radius_squared;
+    }
+
+    let dot = px * dx + pz * dz;
+    if dot <= 0 {
+        return squared_distance(p, a) <= radius_squared;
+    }
+    if dot >= length_squared {
+        return squared_distance(p, b) <= radius_squared;
+    }
+
+    let cross = dx * pz - dz * px;
+    cross * cross <= radius_squared * length_squared
+}
+
 /// Returns true when the segment A-B bounding box, expanded by padding_mm, intersects C-D.
 pub(super) fn expanded_bounds_intersect(
     a: WorldPos,
