@@ -110,6 +110,181 @@ pub(super) fn projection_within_radius(
     cross * cross <= radius * radius * length_squared
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct RationalPoint {
+    pub x_numerator: i128,
+    pub z_numerator: i128,
+    pub denominator: i128,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SegmentIntersection {
+    pub point: RationalPoint,
+    pub first_parameter_numerator: i128,
+    pub first_parameter_denominator: i128,
+    pub second_parameter_numerator: i128,
+    pub second_parameter_denominator: i128,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SegmentProjection {
+    pub point: RationalPoint,
+    pub parameter_numerator: i128,
+    pub parameter_denominator: i128,
+    pub distance_numerator: i128,
+    pub distance_denominator: i128,
+}
+
+/// Returns the exact non-parallel intersection when both closed-segment parameters are in [0, 1].
+pub(super) fn segment_intersection(
+    a: WorldPos,
+    b: WorldPos,
+    c: WorldPos,
+    d: WorldPos,
+) -> Option<SegmentIntersection> {
+    let first_dx = i128::from(b.x) - i128::from(a.x);
+    let first_dz = i128::from(b.z) - i128::from(a.z);
+    let second_dx = i128::from(d.x) - i128::from(c.x);
+    let second_dz = i128::from(d.z) - i128::from(c.z);
+    let offset_x = i128::from(c.x) - i128::from(a.x);
+    let offset_z = i128::from(c.z) - i128::from(a.z);
+
+    let mut denominator = first_dx * second_dz - first_dz * second_dx;
+    if denominator == 0 {
+        return None;
+    }
+
+    let mut first_numerator = offset_x * second_dz - offset_z * second_dx;
+    let mut second_numerator = offset_x * first_dz - offset_z * first_dx;
+    if denominator < 0 {
+        denominator = -denominator;
+        first_numerator = -first_numerator;
+        second_numerator = -second_numerator;
+    }
+
+    if first_numerator < 0
+        || first_numerator > denominator
+        || second_numerator < 0
+        || second_numerator > denominator
+    {
+        return None;
+    }
+
+    Some(SegmentIntersection {
+        point: RationalPoint {
+            x_numerator: i128::from(a.x) * denominator + first_numerator * first_dx,
+            z_numerator: i128::from(a.z) * denominator + first_numerator * first_dz,
+            denominator,
+        },
+        first_parameter_numerator: first_numerator,
+        first_parameter_denominator: denominator,
+        second_parameter_numerator: second_numerator,
+        second_parameter_denominator: denominator,
+    })
+}
+
+/// Returns the exact orthogonal projection when it lies in the open finite-segment interior.
+pub(super) fn orthogonal_projection(
+    point: WorldPos,
+    start: WorldPos,
+    end: WorldPos,
+) -> Option<SegmentProjection> {
+    let dx = i128::from(end.x) - i128::from(start.x);
+    let dz = i128::from(end.z) - i128::from(start.z);
+    let px = i128::from(point.x) - i128::from(start.x);
+    let pz = i128::from(point.z) - i128::from(start.z);
+    let length_squared = dx * dx + dz * dz;
+    if length_squared == 0 {
+        return None;
+    }
+
+    let dot = px * dx + pz * dz;
+    if dot <= 0 || dot >= length_squared {
+        return None;
+    }
+
+    let cross = dx * pz - dz * px;
+    Some(SegmentProjection {
+        point: RationalPoint {
+            x_numerator: i128::from(start.x) * length_squared + dot * dx,
+            z_numerator: i128::from(start.z) * length_squared + dot * dz,
+            denominator: length_squared,
+        },
+        parameter_numerator: dot,
+        parameter_denominator: length_squared,
+        distance_numerator: cross * cross,
+        distance_denominator: length_squared,
+    })
+}
+
+/// Compares non-negative rational values without cross-multiplication overflow.
+pub(super) fn compare_nonnegative_rationals(
+    mut left_numerator: i128,
+    mut left_denominator: i128,
+    mut right_numerator: i128,
+    mut right_denominator: i128,
+) -> std::cmp::Ordering {
+    debug_assert!(left_numerator >= 0 && right_numerator >= 0);
+    debug_assert!(left_denominator > 0 && right_denominator > 0);
+
+    let mut reversed = false;
+    loop {
+        let left_quotient = left_numerator / left_denominator;
+        let right_quotient = right_numerator / right_denominator;
+        if left_quotient != right_quotient {
+            let ordering = left_quotient.cmp(&right_quotient);
+            return if reversed { ordering.reverse() } else { ordering };
+        }
+
+        left_numerator %= left_denominator;
+        right_numerator %= right_denominator;
+        if left_numerator == 0 || right_numerator == 0 {
+            let ordering = match (left_numerator == 0, right_numerator == 0) {
+                (true, true) => std::cmp::Ordering::Equal,
+                (true, false) => std::cmp::Ordering::Less,
+                (false, true) => std::cmp::Ordering::Greater,
+                (false, false) => unreachable!(),
+            };
+            return if reversed { ordering.reverse() } else { ordering };
+        }
+
+        std::mem::swap(&mut left_numerator, &mut left_denominator);
+        std::mem::swap(&mut right_numerator, &mut right_denominator);
+        reversed = !reversed;
+    }
+}
+
+/// Rounds an exact rational millimetre coordinate to the nearest integer, ties away from zero.
+pub(super) fn round_half_away_from_zero(
+    numerator: i128,
+    denominator: i128,
+) -> Option<i64> {
+    if denominator <= 0 {
+        return None;
+    }
+
+    let mut quotient = numerator / denominator;
+    let remainder = numerator % denominator;
+    if remainder.abs() * 2 >= denominator {
+        quotient = if numerator < 0 {
+            quotient.checked_sub(1)?
+        } else {
+            quotient.checked_add(1)?
+        };
+    }
+
+    i64::try_from(quotient).ok()
+}
+
+/// Quantizes a rational intersection or projection to integer millimetres.
+pub(super) fn quantize_rational_point(point: RationalPoint) -> Option<WorldPos> {
+    Some(WorldPos::new(
+        round_half_away_from_zero(point.x_numerator, point.denominator)?,
+        0,
+        round_half_away_from_zero(point.z_numerator, point.denominator)?,
+    ))
+}
+
 fn opposite_signs(a: i128, b: i128) -> bool {
     (a < 0 && b > 0) || (a > 0 && b < 0)
 }
