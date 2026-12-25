@@ -219,6 +219,7 @@ pub(crate) fn assert_invariants(network: &RoadNetwork) {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 struct ResultCounts {
     success: usize,
+    split_successes: usize,
     out_of_bounds: usize,
     too_short: usize,
     overlapping: usize,
@@ -231,7 +232,12 @@ struct ResultCounts {
 impl ResultCounts {
     fn record(&mut self, result: &Result<RoadOutcome, RoadError>) {
         match result {
-            Ok(_) => self.success += 1,
+            Ok(outcome) => {
+                self.success += 1;
+                if !outcome.updated_segments.is_empty() {
+                    self.split_successes += 1;
+                }
+            }
             Err(RoadError::OutOfBounds) => self.out_of_bounds += 1,
             Err(RoadError::TooShort) => self.too_short += 1,
             Err(RoadError::Overlapping) => self.overlapping += 1,
@@ -283,12 +289,48 @@ fn random_coordinate(rng: &mut XorShift64) -> i64 {
 fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
     let mut rng = XorShift64::new(seed);
     let mut network = RoadNetwork::default();
-    let mut results = Vec::with_capacity(command_count);
+    let mut results = Vec::with_capacity(command_count + 2);
     let mut counts = ResultCounts::default();
     let mut greatest_node_id = 0_u64;
     let mut greatest_segment_id = 0_u64;
 
-    for (next_command_id, step) in (1_u64..).zip(0..command_count) {
+    let prelude = [
+        RoadCommand::BuildStraight {
+            id: RoadCommandId::new(1),
+            start: WorldPos::new(0, 0, 0),
+            end: WorldPos::new(20_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        },
+        RoadCommand::BuildStraight {
+            id: RoadCommandId::new(2),
+            start: WorldPos::new(10_000, -10_000, 0),
+            end: WorldPos::new(10_000, 10_000, 0),
+            road_type: RoadTypeId::new(1),
+        },
+    ];
+
+    for (step, command) in prelude.into_iter().enumerate() {
+        let before = network.clone();
+        let result = network.plan(command).and_then(|plan| network.apply(plan));
+        counts.record(&result);
+        match &result {
+            Ok(outcome) => {
+                for node_id in &outcome.created_nodes {
+                    assert!(node_id.get() > greatest_node_id);
+                    greatest_node_id = node_id.get();
+                }
+                for segment_id in &outcome.created_segments {
+                    assert!(segment_id.get() > greatest_segment_id);
+                    greatest_segment_id = segment_id.get();
+                }
+            }
+            Err(_) => assert_eq!(network, before, "prelude command {step} mutated network"),
+        }
+        assert_invariants(&network);
+        results.push(result);
+    }
+
+    for (next_command_id, step) in (3_u64..).zip(0..command_count) {
         let remove_existing = step % 5 == 0 && network.segments().next().is_some();
         let command = if remove_existing {
             let segments: Vec<_> = network.segments().map(|segment| segment.id()).collect();
@@ -485,12 +527,16 @@ mod tests {
                 "result counts differ for seed {seed}"
             );
             assert_invariants(&first.network);
+            assert!(
+                first.counts.split_successes > 0,
+                "seed {seed} did not execute any road split"
+            );
 
             eprintln!(
                 concat!(
                     "road randomized seed={:#x}: success={}, OutOfBounds={}, ",
                     "TooShort={}, Overlapping={}, TooManySplits={}, ",
-                    "SegmentNotFound={}, InvalidIntersection={}, StalePlan={}"
+                    "SegmentNotFound={}, InvalidIntersection={}, StalePlan={}, split_successes={}"
                 ),
                 seed,
                 first.counts.success,
@@ -500,7 +546,8 @@ mod tests {
                 first.counts.too_many_splits,
                 first.counts.segment_not_found,
                 first.counts.invalid_intersection,
-                first.counts.stale_plan
+                first.counts.stale_plan,
+                first.counts.split_successes
             );
         }
     }
