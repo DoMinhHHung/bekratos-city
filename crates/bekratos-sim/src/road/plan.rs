@@ -324,7 +324,7 @@ impl RoadNetwork {
                 );
             }
             updated_segments.push(*segment_id);
-            old_split_segments.push((*segment_id, original.end_node(), piece_ids));
+            old_split_segments.push((*segment_id, original.end_node()));
         }
 
         let mut road_node_sequence = Vec::with_capacity(road_split_nodes.len() + 2);
@@ -332,7 +332,6 @@ impl RoadNetwork {
         road_node_sequence.extend(road_split_nodes);
         road_node_sequence.push(end_node);
 
-        let mut new_road_segment_ids = Vec::with_capacity(road_node_sequence.len() - 1);
         for piece_index in 0..road_node_sequence.len() - 1 {
             let segment_id = allocate_segment_id(&mut next_segment_id)?;
             segment_upserts.insert(
@@ -345,12 +344,11 @@ impl RoadNetwork {
                     RoadGeometry::Straight,
                 ),
             );
-            new_road_segment_ids.push(segment_id);
             created_segments.push(segment_id);
         }
 
         let mut touched_nodes = new_nodes;
-        for (original_segment_id, old_end_node, _) in &old_split_segments {
+        for (original_segment_id, old_end_node) in &old_split_segments {
             let node = touch_node(self, &mut touched_nodes, *old_end_node);
             node.disconnect_segment(*original_segment_id);
         }
@@ -483,21 +481,21 @@ impl RoadNetwork {
                 continue;
             }
 
-            let replace = nearest_projection.is_none_or(|(best_segment, best_projection): (
-                &RoadSegment,
-                super::geometry::SegmentProjection,
-            )| {
-                match compare_nonnegative_rationals(
-                    projection.distance_numerator,
-                    projection.distance_denominator,
-                    best_projection.distance_numerator,
-                    best_projection.distance_denominator,
-                ) {
-                    Ordering::Less => true,
-                    Ordering::Equal => segment.id() < best_segment.id(),
-                    Ordering::Greater => false,
+            let replace = match nearest_projection {
+                None => true,
+                Some((best_segment, best_projection)) => {
+                    match compare_nonnegative_rationals(
+                        projection.distance_numerator,
+                        projection.distance_denominator,
+                        best_projection.distance_numerator,
+                        best_projection.distance_denominator,
+                    ) {
+                        Ordering::Less => true,
+                        Ordering::Equal => segment.id() < best_segment.id(),
+                        Ordering::Greater => false,
+                    }
                 }
-            });
+            };
             if replace {
                 nearest_projection = Some((segment, projection));
             }
@@ -562,19 +560,6 @@ impl RoadNetwork {
             .position();
         (start, end)
     }
-
-
-fn shares_endpoint_node(
-    start: ResolvedEndpoint,
-    end: ResolvedEndpoint,
-    segment: &RoadSegment,
-    old_start: WorldPos,
-    old_end: WorldPos,
-) -> bool {
-    (start.node_id == Some(segment.start_node()) && start.position == old_start)
-        || (start.node_id == Some(segment.end_node()) && start.position == old_end)
-        || (end.node_id == Some(segment.start_node()) && end.position == old_start)
-        || (end.node_id == Some(segment.end_node()) && end.position == old_end)
 }
 
 fn validate_input_position(position: WorldPos) -> Result<(), RoadError> {
