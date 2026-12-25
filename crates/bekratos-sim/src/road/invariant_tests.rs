@@ -125,7 +125,9 @@ pub(crate) fn check_invariants(network: &RoadNetwork) -> Result<(), String> {
                 return Err("invariant 3: node references a missing segment".to_owned());
             };
             if segment.start_node() != node.id() && segment.end_node() != node.id() {
-                return Err("invariant 3: node references a segment that does not contain it".to_owned());
+                return Err(
+                    "invariant 3: node references a segment that does not contain it".to_owned(),
+                );
             }
         }
     }
@@ -135,7 +137,9 @@ pub(crate) fn check_invariants(network: &RoadNetwork) -> Result<(), String> {
             return Err("invariant 7: segment map key differs from segment ID".to_owned());
         }
         if segment.id().get() >= network.next_segment_id {
-            return Err("invariant 7: segment allocator is not ahead of every live segment".to_owned());
+            return Err(
+                "invariant 7: segment allocator is not ahead of every live segment".to_owned(),
+            );
         }
         if segment.start_node() == segment.end_node() {
             return Err("invariant 4: segment has identical endpoint nodes".to_owned());
@@ -179,7 +183,9 @@ pub(crate) fn check_invariants(network: &RoadNetwork) -> Result<(), String> {
                     || first.end_node() == second.start_node()
                     || first.end_node() == second.end_node();
                 if !shared_endpoint {
-                    return Err("invariant 8: segments touch without a shared endpoint node".to_owned());
+                    return Err(
+                        "invariant 8: segments touch without a shared endpoint node".to_owned(),
+                    );
                 }
             }
         }
@@ -193,7 +199,10 @@ pub(crate) fn check_invariants(network: &RoadNetwork) -> Result<(), String> {
             let start = network.nodes[&segment.start_node()].position();
             let end = network.nodes[&segment.end_node()].position();
             if point_within_segment_radius(node.position(), start, end, ROAD_SNAP_DISTANCE_MM) {
-                return Err("invariant 9: non-incident node is within or at 4 m of a finite segment".to_owned());
+                return Err(
+                    "invariant 9: non-incident node is within or at 4 m of a finite segment"
+                        .to_owned(),
+                );
             }
         }
     }
@@ -406,6 +415,47 @@ mod tests {
 
         let error = check_invariants(&network).expect_err("the 1 mm clearance must be rejected");
         assert!(error.contains("invariant 9"));
+    }
+
+    #[test]
+    fn independent_oracle_measures_finite_endpoint_distance() {
+        let build_network = |near_position| {
+            let mut network = RoadNetwork::default();
+            let start_id = NodeId::new(1);
+            let end_id = NodeId::new(2);
+            let near_id = NodeId::new(3);
+            let segment_id = SegmentId::new(1);
+
+            let mut start = RoadNode::new(start_id, p(0, 0));
+            let mut end = RoadNode::new(end_id, p(20_000, 0));
+            start.connect_segment(segment_id);
+            end.connect_segment(segment_id);
+            network.nodes.insert(start_id, start);
+            network.nodes.insert(end_id, end);
+            network
+                .nodes
+                .insert(near_id, RoadNode::new(near_id, near_position));
+            network.segments.insert(
+                segment_id,
+                RoadSegment::new(
+                    segment_id,
+                    start_id,
+                    end_id,
+                    RoadTypeId::new(1),
+                    RoadGeometry::Straight,
+                ),
+            );
+            network.next_node_id = 4;
+            network.next_segment_id = 2;
+            network
+        };
+
+        assert!(
+            check_invariants(&build_network(p(0, 4_000)))
+                .expect_err("exactly 4 m from a finite endpoint must fail")
+                .contains("invariant 9")
+        );
+        assert_invariants(&build_network(p(0, 4_001)));
     }
 
     #[test]
