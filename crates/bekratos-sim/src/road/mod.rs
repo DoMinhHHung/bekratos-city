@@ -9,6 +9,8 @@ use bevy_ecs::prelude::ResMut;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 
 mod geometry;
+#[cfg(test)]
+mod invariant_tests;
 pub mod messages;
 pub mod network;
 pub mod plan;
