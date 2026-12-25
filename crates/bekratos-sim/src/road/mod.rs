@@ -207,7 +207,7 @@ mod tests {
         let network = app.world().resource::<RoadNetwork>();
         assert_eq!(network.nodes().count(), 2);
         assert_eq!(network.segments().count(), 1);
-        super::plan::tests::assert_invariants(network);
+        super::invariant_tests::assert_invariants(network);
     }
 
     #[test]
