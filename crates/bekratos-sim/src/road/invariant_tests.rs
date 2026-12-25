@@ -353,7 +353,7 @@ fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
                 for segment_id in &outcome.created_segments {
                     assert!(
                         segment_id.get() > greatest_segment_id,
-                        "segment ID was reused or allocated out of order for seed {seed}, step {step}"
+                        "segment ID reused or out of order for seed {seed}, step {step}"
                     );
                     greatest_segment_id = segment_id.get();
                 }
@@ -470,7 +470,11 @@ mod tests {
             assert_invariants(&first.network);
 
             eprintln!(
-                "road randomized seed={seed:#x}: success={}, OutOfBounds={}, TooShort={}, Overlapping={}, TooManySplits={}, SegmentNotFound={}, InvalidIntersection={}, StalePlan={}",
+                concat!(
+                    "road randomized seed={seed:#x}: success={}, OutOfBounds={}, ",
+                    "TooShort={}, Overlapping={}, TooManySplits={}, ",
+                    "SegmentNotFound={}, InvalidIntersection={}, StalePlan={}"
+                ),
                 first.counts.success,
                 first.counts.out_of_bounds,
                 first.counts.too_short,
