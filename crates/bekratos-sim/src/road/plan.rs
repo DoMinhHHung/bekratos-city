@@ -256,12 +256,7 @@ impl RoadNetwork {
 
     /// Collects every node that can be relevant to snap, pass-through, or clearance queries.
     /// The expanded axis-aligned bounds are a safe early filter for the exact 4 m tests.
-    fn candidate_nodes(
-        &self,
-        start: WorldPos,
-        end: WorldPos,
-        padding_mm: i64,
-    ) -> Vec<&RoadNode> {
+    fn candidate_nodes(&self, start: WorldPos, end: WorldPos, padding_mm: i64) -> Vec<&RoadNode> {
         let padding = i128::from(padding_mm);
         let min_x = i128::from(start.x.min(end.x)) - padding;
         let max_x = i128::from(start.x.max(end.x)) + padding;
@@ -409,9 +404,7 @@ pub(super) fn process_road_commands(
 pub(super) mod tests {
     use super::{RoadNetwork, RoadPlan};
     use crate::road::messages::{RoadCommand, RoadCommandId, RoadError, RoadOutcome};
-    use crate::road::types::{
-        NodeId, ROAD_WORLD_BOUND_MM, RoadTypeId, SegmentId, WorldPos,
-    };
+    use crate::road::types::{NodeId, ROAD_WORLD_BOUND_MM, RoadTypeId, SegmentId, WorldPos};
 
     fn p(x: i64, z: i64) -> WorldPos {
         WorldPos::new(x, 0, z)
