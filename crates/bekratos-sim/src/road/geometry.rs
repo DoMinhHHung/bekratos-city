@@ -346,9 +346,12 @@ pub(super) fn expanded_bounds_intersect(
 #[cfg(test)]
 mod tests {
     use super::{
-        expanded_bounds_intersect, point_on_segment, point_within_segment_radius,
-        positive_collinear_overlap, projection_within_radius, segments_intersect, squared_distance,
+        compare_nonnegative_rationals, expanded_bounds_intersect, orthogonal_projection,
+        point_on_segment, point_within_segment_radius, positive_collinear_overlap,
+        projection_within_radius, quantize_rational_point, round_half_away_from_zero,
+        segment_intersection, segments_intersect, squared_distance, RationalPoint,
     };
+    use std::cmp::Ordering;
     use crate::road::types::WorldPos;
 
     fn p(x: i64, z: i64) -> WorldPos {
@@ -402,6 +405,59 @@ mod tests {
             p(10_000, 0),
             4_000
         ));
+    }
+
+    #[test]
+    fn half_millimetre_rounding_is_away_from_zero() {
+        assert_eq!(round_half_away_from_zero(1, 2), Some(1));
+        assert_eq!(round_half_away_from_zero(-1, 2), Some(-1));
+        assert_eq!(round_half_away_from_zero(3, 2), Some(2));
+        assert_eq!(round_half_away_from_zero(-3, 2), Some(-2));
+        assert_eq!(
+            quantize_rational_point(RationalPoint {
+                x_numerator: -1,
+                z_numerator: 1,
+                denominator: 2,
+            }),
+            Some(p(-1, 1))
+        );
+    }
+
+    #[test]
+    fn rational_intersection_quantization_is_direction_independent() {
+        let forward = segment_intersection(p(0, 0), p(2, 1), p(0, 1), p(2, 0)).unwrap();
+        let reversed = segment_intersection(p(2, 1), p(0, 0), p(2, 0), p(0, 1)).unwrap();
+        assert_eq!(quantize_rational_point(forward.point), Some(p(1, 1)));
+        assert_eq!(quantize_rational_point(reversed.point), Some(p(1, 1)));
+
+        let negative = segment_intersection(p(0, 0), p(2, -1), p(0, -1), p(2, 0)).unwrap();
+        assert_eq!(quantize_rational_point(negative.point), Some(p(1, -1)));
+    }
+
+    #[test]
+    fn rational_projection_is_direction_independent() {
+        let forward = orthogonal_projection(p(10_000, 4_000), p(0, 0), p(20_000, 1)).unwrap();
+        let reversed = orthogonal_projection(p(10_000, 4_000), p(20_000, 1), p(0, 0)).unwrap();
+        assert_eq!(
+            quantize_rational_point(forward.point),
+            quantize_rational_point(reversed.point)
+        );
+    }
+
+    #[test]
+    fn rational_comparison_does_not_require_cross_multiplication() {
+        assert_eq!(
+            compare_nonnegative_rationals(1, 2, 2, 3),
+            Ordering::Less
+        );
+        assert_eq!(
+            compare_nonnegative_rationals(7, 14, 1, 2),
+            Ordering::Equal
+        );
+        assert_eq!(
+            compare_nonnegative_rationals(3, 4, 2, 3),
+            Ordering::Greater
+        );
     }
 
     #[test]
