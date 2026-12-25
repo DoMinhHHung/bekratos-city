@@ -285,11 +285,10 @@ fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
     let mut network = RoadNetwork::default();
     let mut results = Vec::with_capacity(command_count);
     let mut counts = ResultCounts::default();
-    let mut next_command_id = 1_u64;
     let mut greatest_node_id = 0_u64;
     let mut greatest_segment_id = 0_u64;
 
-    for step in 0..command_count {
+    for (next_command_id, step) in (1_u64..).zip(0..command_count) {
         let remove_existing = step % 5 == 0 && network.segments().next().is_some();
         let command = if remove_existing {
             let segments: Vec<_> = network.segments().map(|segment| segment.id()).collect();
@@ -370,7 +369,6 @@ fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
 
         assert_invariants(&network);
         results.push(result);
-        next_command_id += 1;
     }
 
     SequenceRun {
