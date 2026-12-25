@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use bevy_ecs::prelude::{MessageReader, MessageWriter, ResMut};
 
 use super::geometry::{
-    expanded_bounds_intersect, point_on_segment, positive_collinear_overlap,
-    projection_within_radius, segments_intersect, squared_distance,
+    expanded_bounds_intersect, point_on_segment, point_within_segment_radius,
+    positive_collinear_overlap, projection_within_radius, segments_intersect, squared_distance,
 };
 use super::messages::{RoadCommand, RoadCommandResult, RoadError, RoadOutcome};
 use super::network::RoadNetwork;
@@ -233,7 +233,7 @@ impl RoadNetwork {
     fn resolve_node_endpoint(&self, position: WorldPos) -> ResolvedEndpoint {
         let snap_squared = i128::from(ROAD_SNAP_DISTANCE_MM).pow(2);
         let nearest = self
-            .nodes()
+            .candidate_nodes(position, position, ROAD_SNAP_DISTANCE_MM)
             .map(|node| (squared_distance(position, node.position()), node))
             .filter(|(distance, _)| *distance <= snap_squared)
             .map(|(distance, node)| (distance, node.id(), node.position()))
@@ -251,6 +251,29 @@ impl RoadNetwork {
                 snapped_to_node: false,
             },
         }
+    }
+
+    /// Collects every node that can be relevant to snap, pass-through, or clearance queries.
+    /// The expanded axis-aligned bounds are a safe early filter for the exact 4 m tests.
+    fn candidate_nodes(
+        &self,
+        start: WorldPos,
+        end: WorldPos,
+        padding_mm: i64,
+    ) -> Vec<&RoadNode> {
+        let padding = i128::from(padding_mm);
+        let min_x = i128::from(start.x.min(end.x)) - padding;
+        let max_x = i128::from(start.x.max(end.x)) + padding;
+        let min_z = i128::from(start.z.min(end.z)) - padding;
+        let max_z = i128::from(start.z.max(end.z)) + padding;
+
+        self.nodes()
+            .filter(|node| {
+                let position = node.position();
+                (min_x..=max_x).contains(&i128::from(position.x))
+                    && (min_z..=max_z).contains(&i128::from(position.z))
+            })
+            .collect()
     }
 
     fn candidate_segments(&self, start: WorldPos, end: WorldPos) -> Vec<&RoadSegment> {
@@ -280,12 +303,17 @@ impl RoadNetwork {
         end: ResolvedEndpoint,
         candidates: &[&RoadSegment],
     ) -> Result<(), RoadError> {
-        for node in self.nodes() {
-            let position = node.position();
-            if position != start.position
-                && position != end.position
-                && point_on_segment(position, start.position, end.position)
-            {
+        for node in self.candidate_nodes(start.position, end.position, ROAD_SNAP_DISTANCE_MM) {
+            if start.node_id == Some(node.id()) || end.node_id == Some(node.id()) {
+                continue;
+            }
+
+            if point_within_segment_radius(
+                node.position(),
+                start.position,
+                end.position,
+                ROAD_SNAP_DISTANCE_MM,
+            ) {
                 return Err(RoadError::InvalidIntersection);
             }
         }
