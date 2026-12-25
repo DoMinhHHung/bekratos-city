@@ -234,6 +234,7 @@ impl RoadNetwork {
         let snap_squared = i128::from(ROAD_SNAP_DISTANCE_MM).pow(2);
         let nearest = self
             .candidate_nodes(position, position, ROAD_SNAP_DISTANCE_MM)
+            .into_iter()
             .map(|node| (squared_distance(position, node.position()), node))
             .filter(|(distance, _)| *distance <= snap_squared)
             .map(|(distance, node)| (distance, node.id(), node.position()))
