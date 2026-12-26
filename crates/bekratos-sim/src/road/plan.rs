@@ -1434,11 +1434,12 @@ pub(super) mod tests {
     #[test]
     fn plan_exposes_its_immutable_outcome_before_apply() {
         let network = RoadNetwork::default();
-        let plan = network
-            .plan(command(p(0, 0), p(8_000, 0), 1))
-            .unwrap();
+        let plan = network.plan(command(p(0, 0), p(8_000, 0), 1)).unwrap();
 
-        assert_eq!(plan.outcome().created_nodes, vec![NodeId::new(1), NodeId::new(2)]);
+        assert_eq!(
+            plan.outcome().created_nodes,
+            vec![NodeId::new(1), NodeId::new(2)]
+        );
         assert_eq!(plan.outcome().created_segments, vec![SegmentId::new(1)]);
         assert!(network.segments().next().is_none());
     }
