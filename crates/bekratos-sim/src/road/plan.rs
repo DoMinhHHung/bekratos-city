@@ -1175,7 +1175,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn 32_unique_split_points_are_accepted_and_33_are_rejected_atomically() {
+    fn split_limit_accepts_32_unique_points_and_rejects_33_atomically() {
         let make_parallel_roads = |count: usize| {
             let mut network = RoadNetwork::default();
             for index in 0..count {
