@@ -36,10 +36,11 @@ Not in M1a:
 M1a starts with straight, planar roads. The data model leaves room for additional
 `RoadGeometry` variants later without requiring the M1a implementation to support them.
 
-Implementation is staged. PR2 implements straight build/remove and temporarily rejects topology
-intersections that PR3 will later handle by splitting. PR3 adds endpoint-to-segment snapping,
-segment splitting, and shared crossing nodes. The ROAD_MAX_SPLITS_PER_COMMAND limit applies to
-PR3 split planning, not to PR2.
+Implementation is staged in three ordered parts within one PR. Part 1 establishes the types,
+command boundary, pause behavior, and invariant/test contract. Part 2 implements straight
+build/remove and temporarily rejects topology intersections that Part 3 will handle by splitting.
+Part 3 adds endpoint-to-segment snapping, segment splitting, and shared crossing nodes. The
+ROAD_MAX_SPLITS_PER_COMMAND limit applies to Part 3 split planning, not to Part 2.
 
 ## 2. Coordinate contract
 
@@ -393,7 +394,7 @@ impl RoadNetwork {
 }
 ```
 
-The signatures above describe the implementation contract; PR1 defined the types only. `plan` is
+The signatures above describe the implementation contract; Part 1 defines the types only. `plan` is
 public and read-only. `apply` is `pub(crate)`, so code outside `bekratos-sim` cannot obtain
 `ResMut<RoadNetwork>` and mutate authoritative topology directly.
 
@@ -405,8 +406,8 @@ public and read-only. `apply` is `pub(crate)`, so code outside `bekratos-sim` ca
   (3) `TooShort` for the requested or resolved whole road; (4) `Overlapping`; (5) `TooManySplits`;
   (6) `TooShort` for any resulting piece; (7) `InvalidIntersection` after checking the complete
   quantized network against invariants 8 and 9. `SegmentNotFound` applies to removal commands.
-- PR2 validated node snaps but temporarily rejected segment-body proximity and topology
-  intersections. PR3 implements endpoint-to-body snapping/splitting, split counting after
+- Part 2 validates node snaps but temporarily rejects segment-body proximity and topology
+  intersections. Part 3 implements endpoint-to-body snapping/splitting, split counting after
   coordinate quantization, pass-through nodes, and validation of the complete resulting topology.
 - Computes every node/segment upsert and removal needed for the command.
 - Computes proposed IDs using local allocator copies; it does not advance the network allocators.
@@ -439,7 +440,7 @@ publishes exactly one `RoadCommandResult` for every consumed command:
 
 The simulation command queue is FIFO for deterministic processing order only. FIFO position is not
 used to correlate a response with a request; producers match results by `command_id`. Planning is
-read-only and Apply commits only a validated, non-stale plan. PR1 defines the types and message
+read-only and Apply commits only a validated, non-stale plan. Part 1 defines the types and message
 boundary only; it does not add a dispatcher, planner, or applier.
 
 ## 8. Geometry and topology behavior
@@ -497,7 +498,7 @@ regions and uses the same inclusive 4 m rejection boundary.
 
 ### 8.3 Crossings and node pass-through
 
-PR3 creates topological connections rather than visual overpasses. All crossings are resolved
+Part 3 creates topological connections rather than visual overpasses. All crossings are resolved
 through a single shared node after integer-mm quantization:
 
 - A proper interior/interior crossing splits the existing segment and the submitted road.
@@ -521,7 +522,7 @@ bent or displaced.
 
 All existing-segment candidates are examined in ascending `SegmentId` order. Candidate segment
 discovery and candidate node discovery remain behind dedicated helpers so a later spatial index
-can replace the linear scans without changing topology decisions. PR3 must not add a spatial index.
+can replace the linear scans without changing topology decisions. Part 3 must not add a spatial index.
 
 After quantization, validate every changed/new segment against the complete resulting network,
 including segments outside the original candidate bounding box. In particular, re-check all
@@ -557,9 +558,9 @@ All conditions are checked during Plan, before any node, segment, allocator, or 
 ## 9. Deterministic integer intersection math
 
 The authoritative model uses integer millimetres. Segment orientation and intersection calculations
-must not use `f32` or `f64`. PR2 uses integer `i128` orientation, segment-intersection, and
+must not use `f32` or `f64`. Part 2 uses integer `i128` orientation, segment-intersection, and
 squared-distance predicates to detect and reject invalid topology; it does not create or quantize
-interior intersection points. PR3 uses rational `i128` intersection calculations and the
+interior intersection points. Part 3 uses rational `i128` intersection calculations and the
 quantization rules below when it creates split nodes.
 
 Use `i128` for:
@@ -640,7 +641,7 @@ pub struct SimulationClock {
   the command pipeline.
 - No render-frame timing, wall-clock delta, or entity spawn order may affect authoritative state.
 
-PR1 registers the road message buffers but deliberately adds no command consumer. A later PR adds
+Part 1 registers the road message buffers but deliberately adds no command consumer. Part 2 adds
 the FIFO command-processing system to `ApplyCommands`; that system must remain active while
 paused.
 
@@ -651,8 +652,8 @@ and publish phases remain serviceable.
 
 All criteria below are required before M1a can be marked Done:
 
-1. After PR3, a three-arm junction produces exactly **4 nodes and 3 segments**.
-2. After PR3, a four-way crossing produces exactly **5 nodes and 4 segments**.
+1. After Part 3, a three-arm junction produces exactly **4 nodes and 3 segments**.
+2. After Part 3, a four-way crossing produces exactly **5 nodes and 4 segments**.
 3. The same initial network plus the same ordered command sequence produces identical nodes,
    segments, stable IDs, adjacency, and outcomes.
 4. Every consumed command produces exactly one `RoadCommandResult`; callers distinguish commands
@@ -662,25 +663,27 @@ All criteria below are required before M1a can be marked Done:
 5. A valid road build command can be applied while paused, without advancing the simulation clock.
 6. Removing a segment deletes each endpoint node that becomes isolated and preserves endpoint nodes
    that still have incident segments.
-7. PR2 covers minimum length, bounds, positive-length overlap, node-snap ties, rejection of
-   intersections, and unchanged state on every rejected build. PR3 adds split-limit and integer
+7. Part 2 covers minimum length, bounds, positive-length overlap, node-snap ties, rejection of
+   intersections, and unchanged state on every rejected build. Part 3 adds split-limit and integer
    intersection/quantization edge cases, plus an independent 1–9 invariant oracle and seeded
    randomized build/remove sequences.
-8. PR3 projection regression: for an existing segment from `(0, 0)` to `(40_000, 39_999)` in
+8. Part 3 projection regression: for an existing segment from `(0, 0)` to `(40_000, 39_999)` in
    the `(x, z)` plane, build separately from `(40_000, 0)` to each of `(20_003, 19_997)` and
    `(19_997, 20_003)`. Both cases snap the second endpoint to the segment body and produce exactly
    **4 nodes and 3 segments**.
-9. PR3 short-piece regression: when an endpoint snaps to the segment body at a point 5 m from an
+9. Part 3 short-piece regression: when an endpoint snaps to the segment body at a point 5 m from an
    existing segment endpoint, the command returns `Err(RoadError::TooShort)` and leaves the whole
    `RoadNetwork` unchanged.
 10. Tests require no window, renderer, camera, or Presentation plugin.
 
 ## 12. Implementation PR sequence
 
-Keep M1a implementation in three focused PRs. Each PR must target the current integration branch
-and include only its stated simulation scope plus tests/docs needed for that scope.
+Keep M1a implementation in **one pull request** with three ordered implementation parts,
+represented by separate, sequential commit groups on the same branch. Each part may contain the
+commits needed for its scope, but Part 2 must build on Part 1 and Part 3 must build on Part 2.
+Keep each part limited to its stated simulation scope plus tests/docs needed for that scope.
 
-### PR1 — Types + pause command boundary
+### Part 1 — Types + pause command boundary
 
 - Add `WorldPos`, strongly typed IDs including `RoadCommandId`, `RoadGeometry::Straight`,
   `RoadNode`, `RoadSegment`, `RoadNetwork`, `RoadCommand`, `RoadOutcome`,
@@ -688,7 +691,7 @@ and include only its stated simulation scope plus tests/docs needed for that sco
 - Keep `RoadNetwork` collections, adjacency, and allocators private; expose read-only getters.
 - Register `RoadCommand` and `RoadCommandResult` message buffers. Correlate each result through
   `RoadCommandId`, never FIFO position. `RoadOutcome` is a plain payload, not a message. Do not
-  add a command reader, dispatcher, planner, or applier in PR1.
+  add a command reader, dispatcher, planner, or applier in Part 1.
 - Add simulation-owned `SimulationRunning` and `SimulationClock` resources. Gate only
   `SimulationSet::Advance` and the clock-update system; keep `ApplyCommands` and `Publish`
   active while paused.
@@ -696,7 +699,7 @@ and include only its stated simulation scope plus tests/docs needed for that sco
 - Add headless tests for type/network invariants, empty network access, message registration, and
   pause phase gating. No road build/remove behavior or visual behavior is included yet.
 
-### PR2 — Straight build and remove
+### Part 2 — Straight build and remove
 
 - Implement deterministic straight-segment construction and removal in bekratos-sim.
 - Implement endpoint-to-node snapping, inclusive map bounds, y == 0, the 8 m minimum length,
@@ -705,7 +708,7 @@ and include only its stated simulation scope plus tests/docs needed for that sco
   the same existing segment; allow a single shared-node touch.
 - Temporarily reject proper crossings, T-junctions, new segments passing through existing nodes,
   and endpoints within 4 m of a segment body that did not snap to a node, all as
-  InvalidIntersection. PR2 does not split or snap to segment bodies.
+  InvalidIntersection. Part 2 does not split or snap to segment bodies.
 - Implement the complete Plan -> Apply atomicity contract. RoadNetwork::plan is public and
   read-only; RoadNetwork::apply is pub(crate), checks the revision first, and has no fallible
   work after that check succeeds.
@@ -715,16 +718,16 @@ and include only its stated simulation scope plus tests/docs needed for that sco
 - Remove isolated endpoint nodes and preserve nodes still used by other segments. IDs are monotonic
   and never reused.
 - Use i128 geometry predicates and early bounding-box rejection. Keep candidate-segment discovery
-  behind one helper; do not add a spatial index in PR2.
+  behind one helper; do not add a spatial index in Part 2.
 - Add headless tests for basic build, node reuse, rejected-state immutability, all overlap cases,
   intersections, removal cleanup, FIFO state visibility within a tick, controlled-time app updates,
   boundary/snap/tie behavior, command-ID correlation, determinism, and pause behavior.
 
-### PR3 — Split and crossing
+### Part 3 — Split and crossing
 
 - Implement endpoint-to-node and endpoint-to-segment resolution using the deterministic priority
   and projection rules in Sections 8.1–8.2.
-- Replace PR2's temporary `InvalidIntersection` rejections with endpoint-on-segment splitting,
+- Replace Part 2's temporary `InvalidIntersection` rejections with endpoint-on-segment splitting,
   proper crossing splits, and existing-node pass-through splits.
 - Implement shared intersection nodes, stable split identity, and deterministic segment/node ID
   allocation for all split operations, including the two-group `SegmentId` order in Section 3.1.
@@ -742,4 +745,4 @@ and include only its stated simulation scope plus tests/docs needed for that sco
 - Add both projection regression scenarios from Section 11 and run the complete M1a acceptance
   suite. M1a is Done only when all criteria in Section 11 pass.
 
-**M1b must not begin before PR1, PR2, and PR3 are merged and M1a is explicitly accepted.**
+**M1b must not begin before the single M1a implementation PR containing Parts 1, 2, and 3 is merged and M1a is explicitly accepted.**
