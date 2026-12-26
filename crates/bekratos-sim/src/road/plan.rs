@@ -478,7 +478,8 @@ impl RoadNetwork {
             });
         }
 
-        let mut nearest_projection: Option<(&RoadSegment, super::geometry::SegmentProjection)> = None;
+        let mut nearest_projection: Option<(&RoadSegment, super::geometry::SegmentProjection)> =
+            None;
         for segment in self.candidate_segments(position, position) {
             let (segment_start, segment_end) = self.segment_positions(segment);
             let Some(projection) = orthogonal_projection(position, segment_start, segment_end)
