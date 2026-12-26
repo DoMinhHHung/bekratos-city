@@ -588,7 +588,6 @@ fn validate_input_position(position: WorldPos) -> Result<(), RoadError> {
     Ok(())
 }
 
-
 fn coordinate_key(position: WorldPos) -> (i64, i64) {
     (position.x, position.z)
 }
