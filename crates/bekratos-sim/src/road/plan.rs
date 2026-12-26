@@ -46,6 +46,13 @@ struct SplitPoint {
     split_new_road: bool,
 }
 
+impl RoadPlan {
+    /// Returns the validated outcome that will be committed if this plan is applied.
+    pub fn outcome(&self) -> &RoadOutcome {
+        &self.outcome
+    }
+}
+
 impl RoadNetwork {
     /// Validates a command against an immutable network snapshot and returns a commit-ready plan.
     ///
