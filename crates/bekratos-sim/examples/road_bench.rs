@@ -5,11 +5,11 @@
 
 use std::time::Instant;
 
-use bevy_app::{App, FixedUpdate};
 use bekratos_sim::{
     SimulationPlugin,
     road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, WorldPos},
 };
+use bevy_app::{App, FixedUpdate};
 
 fn benchmark_build(count: usize) {
     let mut app = App::new();
