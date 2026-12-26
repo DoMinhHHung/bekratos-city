@@ -9,6 +9,8 @@ use bevy_ecs::prelude::ResMut;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 
 mod geometry;
+#[cfg(test)]
+mod invariant_tests;
 pub mod messages;
 pub mod network;
 pub mod plan;
@@ -61,6 +63,14 @@ mod tests {
     use crate::SimulationPlugin;
 
     #[test]
+    fn simulation_plugin_installs_roads_without_presentation_plugins() {
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+
+        assert!(app.world().contains_resource::<RoadNetwork>());
+    }
+
+    #[test]
     fn plugin_registers_network_and_road_messages() {
         let mut app = App::new();
         app.add_plugins(RoadPlugin);
@@ -94,7 +104,7 @@ mod tests {
         let network = app.world().resource::<RoadNetwork>();
         assert_eq!(network.nodes().count(), 2);
         assert_eq!(network.segments().count(), 1);
-        super::plan::tests::assert_invariants(network);
+        super::invariant_tests::assert_invariants(network);
         assert_eq!(app.world().resource::<SimulationClock>().tick(), 0);
 
         let results = app.world().resource::<Messages<RoadCommandResult>>();
@@ -205,7 +215,7 @@ mod tests {
         let network = app.world().resource::<RoadNetwork>();
         assert_eq!(network.nodes().count(), 2);
         assert_eq!(network.segments().count(), 1);
-        super::plan::tests::assert_invariants(network);
+        super::invariant_tests::assert_invariants(network);
     }
 
     #[test]
@@ -240,6 +250,6 @@ mod tests {
         );
         assert_eq!(collected[1].command_id.get(), 78);
         assert_eq!(collected[1].result, Err(super::RoadError::Overlapping));
-        super::plan::tests::assert_invariants(app.world().resource::<RoadNetwork>());
+        super::invariant_tests::assert_invariants(app.world().resource::<RoadNetwork>());
     }
 }
