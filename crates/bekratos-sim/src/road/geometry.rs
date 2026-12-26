@@ -250,7 +250,11 @@ pub(super) fn compare_nonnegative_rationals(
                 (false, true) => std::cmp::Ordering::Greater,
                 (false, false) => unreachable!(),
             };
-            return if reversed { ordering.reverse() } else { ordering };
+            return if reversed {
+                ordering.reverse()
+            } else {
+                ordering
+            };
         }
 
         std::mem::swap(&mut left_numerator, &mut left_denominator);
