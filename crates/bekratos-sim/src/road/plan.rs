@@ -38,7 +38,7 @@ struct ResolvedEndpoint {
     body_segment_id: Option<SegmentId>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct SplitPoint {
     position: WorldPos,
     existing_node: Option<NodeId>,
@@ -465,7 +465,7 @@ impl RoadNetwork {
             });
         }
 
-        let mut nearest_projection = None;
+        let mut nearest_projection: Option<(&RoadSegment, super::geometry::SegmentProjection)> = None;
         for segment in self.candidate_segments(position, position) {
             let (segment_start, segment_end) = self.segment_positions(segment);
             let Some(projection) = orthogonal_projection(position, segment_start, segment_end) else {
