@@ -220,7 +220,9 @@ impl RoadNetwork {
         let mut split_positions_by_segment = BTreeMap::<SegmentId, Vec<WorldPos>>::new();
         for point in split_points.values() {
             for segment_id in &point.segments {
-                let segment = self.segment(*segment_id).ok_or(RoadError::InvalidIntersection)?;
+                let segment = self
+                    .segment(*segment_id)
+                    .ok_or(RoadError::InvalidIntersection)?;
                 let (old_start, old_end) = self.segment_positions(segment);
                 if point.position != old_start && point.position != old_end {
                     split_positions_by_segment
@@ -232,7 +234,9 @@ impl RoadNetwork {
         }
 
         for (segment_id, positions) in &mut split_positions_by_segment {
-            let segment = self.segment(*segment_id).ok_or(RoadError::InvalidIntersection)?;
+            let segment = self
+                .segment(*segment_id)
+                .ok_or(RoadError::InvalidIntersection)?;
             let (old_start, old_end) = self.segment_positions(segment);
             *positions = sort_positions_along(old_start, old_end, std::mem::take(positions));
 
@@ -291,7 +295,9 @@ impl RoadNetwork {
         let mut next_segment_id = self.next_segment_id;
 
         for (segment_id, positions) in &split_positions_by_segment {
-            let original = self.segment(*segment_id).ok_or(RoadError::InvalidIntersection)?;
+            let original = self
+                .segment(*segment_id)
+                .ok_or(RoadError::InvalidIntersection)?;
             let mut node_sequence = Vec::with_capacity(positions.len() + 2);
             node_sequence.push(original.start_node());
             for position in positions {
@@ -355,21 +361,28 @@ impl RoadNetwork {
         for segment in segment_upserts.values() {
             touch_node(self, &mut touched_nodes, segment.start_node())
                 .connect_segment(segment.id());
-            touch_node(self, &mut touched_nodes, segment.end_node())
-                .connect_segment(segment.id());
+            touch_node(self, &mut touched_nodes, segment.end_node()).connect_segment(segment.id());
         }
 
         let final_nodes = self
             .nodes
             .iter()
             .map(|(node_id, node)| (*node_id, node.clone()))
-            .chain(touched_nodes.iter().map(|(node_id, node)| (*node_id, node.clone())))
+            .chain(
+                touched_nodes
+                    .iter()
+                    .map(|(node_id, node)| (*node_id, node.clone())),
+            )
             .collect::<BTreeMap<_, _>>();
         let final_segments = self
             .segments
             .iter()
             .map(|(segment_id, segment)| (*segment_id, segment.clone()))
-            .chain(segment_upserts.iter().map(|(segment_id, segment)| (*segment_id, segment.clone())))
+            .chain(
+                segment_upserts
+                    .iter()
+                    .map(|(segment_id, segment)| (*segment_id, segment.clone())),
+            )
             .collect::<BTreeMap<_, _>>();
         let changed_segment_ids = segment_upserts.keys().copied().collect::<BTreeSet<_>>();
         validate_final_topology(
@@ -468,7 +481,8 @@ impl RoadNetwork {
         let mut nearest_projection: Option<(&RoadSegment, super::geometry::SegmentProjection)> = None;
         for segment in self.candidate_segments(position, position) {
             let (segment_start, segment_end) = self.segment_positions(segment);
-            let Some(projection) = orthogonal_projection(position, segment_start, segment_end) else {
+            let Some(projection) = orthogonal_projection(position, segment_start, segment_end)
+            else {
                 continue;
             };
             if compare_nonnegative_rationals(
@@ -502,8 +516,8 @@ impl RoadNetwork {
         }
 
         if let Some((segment, projection)) = nearest_projection {
-            let snapped_position = quantize_rational_point(projection.point)
-                .ok_or(RoadError::InvalidIntersection)?;
+            let snapped_position =
+                quantize_rational_point(projection.point).ok_or(RoadError::InvalidIntersection)?;
             let node_id = self
                 .nodes()
                 .find(|node| node.position() == snapped_position)
@@ -593,10 +607,10 @@ fn register_split_point(
             segments: BTreeSet::new(),
             split_new_road: false,
         });
-    if let (Some(existing), Some(candidate)) = (point.existing_node, existing_node) {
-        if existing != candidate {
-            return Err(RoadError::InvalidIntersection);
-        }
+    if let (Some(existing), Some(candidate)) = (point.existing_node, existing_node)
+        && existing != candidate
+    {
+        return Err(RoadError::InvalidIntersection);
     }
     if point.existing_node.is_none() {
         point.existing_node = existing_node;
@@ -608,7 +622,11 @@ fn register_split_point(
     Ok(())
 }
 
-fn sort_positions_along(start: WorldPos, end: WorldPos, mut positions: Vec<WorldPos>) -> Vec<WorldPos> {
+fn sort_positions_along(
+    start: WorldPos,
+    end: WorldPos,
+    mut positions: Vec<WorldPos>,
+) -> Vec<WorldPos> {
     let dx = i128::from(end.x) - i128::from(start.x);
     let dz = i128::from(end.z) - i128::from(start.z);
     positions.sort_by(|left, right| {
@@ -754,12 +772,7 @@ fn validate_final_topology(
                 continue;
             }
             let (other_start, other_end) = segment_positions_in(nodes, other);
-            if positive_collinear_overlap(
-                changed_start,
-                changed_end,
-                other_start,
-                other_end,
-            ) {
+            if positive_collinear_overlap(changed_start, changed_end, other_start, other_end) {
                 return Err(RoadError::InvalidIntersection);
             }
             if segments_intersect(changed_start, changed_end, other_start, other_end)
@@ -769,12 +782,7 @@ fn validate_final_topology(
             }
         }
 
-        for node in candidate_nodes_in(
-            nodes,
-            changed_start,
-            changed_end,
-            ROAD_SNAP_DISTANCE_MM,
-        ) {
+        for node in candidate_nodes_in(nodes, changed_start, changed_end, ROAD_SNAP_DISTANCE_MM) {
             if node.id() == changed.start_node() || node.id() == changed.end_node() {
                 continue;
             }
@@ -802,12 +810,7 @@ fn validate_final_topology(
                 continue;
             }
             let (start, end) = segment_positions_in(nodes, segment);
-            if point_within_segment_radius(
-                node.position(),
-                start,
-                end,
-                ROAD_SNAP_DISTANCE_MM,
-            ) {
+            if point_within_segment_radius(node.position(), start, end, ROAD_SNAP_DISTANCE_MM) {
                 return Err(RoadError::InvalidIntersection);
             }
         }
@@ -1081,15 +1084,12 @@ pub(super) mod tests {
         let mut network = RoadNetwork::default();
         build(&mut network, p(0, 0), p(20_000, 0), 1).unwrap();
 
-        let outcome = build(
-            &mut network,
-            p(10_000, -10_000),
-            p(10_000, 10_000),
-            2,
-        )
-        .unwrap();
+        let outcome = build(&mut network, p(10_000, -10_000), p(10_000, 10_000), 2).unwrap();
 
-        assert_eq!(outcome.created_nodes, vec![NodeId::new(3), NodeId::new(4), NodeId::new(5)]);
+        assert_eq!(
+            outcome.created_nodes,
+            vec![NodeId::new(3), NodeId::new(4), NodeId::new(5)]
+        );
         assert_eq!(
             outcome.created_segments,
             vec![SegmentId::new(2), SegmentId::new(3), SegmentId::new(4)]
@@ -1097,10 +1097,22 @@ pub(super) mod tests {
         assert_eq!(outcome.updated_segments, vec![SegmentId::new(1)]);
         assert_eq!(network.nodes().count(), 5);
         assert_eq!(network.segments().count(), 4);
-        assert_eq!(network.segment(SegmentId::new(1)).unwrap().start_node(), NodeId::new(1));
-        assert_eq!(network.segment(SegmentId::new(1)).unwrap().end_node(), NodeId::new(5));
-        assert_eq!(network.segment(SegmentId::new(2)).unwrap().start_node(), NodeId::new(5));
-        assert_eq!(network.segment(SegmentId::new(2)).unwrap().end_node(), NodeId::new(2));
+        assert_eq!(
+            network.segment(SegmentId::new(1)).unwrap().start_node(),
+            NodeId::new(1)
+        );
+        assert_eq!(
+            network.segment(SegmentId::new(1)).unwrap().end_node(),
+            NodeId::new(5)
+        );
+        assert_eq!(
+            network.segment(SegmentId::new(2)).unwrap().start_node(),
+            NodeId::new(5)
+        );
+        assert_eq!(
+            network.segment(SegmentId::new(2)).unwrap().end_node(),
+            NodeId::new(2)
+        );
         crate::road::invariant_tests::assert_invariants(&network);
     }
 
@@ -1120,7 +1132,11 @@ pub(super) mod tests {
         assert_eq!(network.nodes().count(), 4);
         assert_eq!(network.segments().count(), 3);
         assert_eq!(
-            network.node(NodeId::new(3)).unwrap().incident_segments().len(),
+            network
+                .node(NodeId::new(3))
+                .unwrap()
+                .incident_segments()
+                .len(),
             3
         );
         crate::road::invariant_tests::assert_invariants(&network);
@@ -1137,7 +1153,10 @@ pub(super) mod tests {
         assert_eq!(start.position, p(10_000, 0));
 
         let outcome = build(&mut network, p(10_000, 4_000), p(10_000, 12_000), 3).unwrap();
-        assert_eq!(outcome.updated_segments, vec![SegmentId::new(1), SegmentId::new(2)]);
+        assert_eq!(
+            outcome.updated_segments,
+            vec![SegmentId::new(1), SegmentId::new(2)]
+        );
         assert_eq!(
             outcome.created_segments,
             vec![SegmentId::new(3), SegmentId::new(4), SegmentId::new(5)]
@@ -1154,19 +1173,20 @@ pub(super) mod tests {
         build(&mut network, p(10_000, 0), p(20_000, 0), 2).unwrap();
         build(&mut network, p(10_000, 0), p(20_000, 10_000), 3).unwrap();
 
-        let outcome = build(
-            &mut network,
-            p(10_000, -10_000),
-            p(10_000, 10_000),
-            4,
-        )
-        .unwrap();
+        let outcome = build(&mut network, p(10_000, -10_000), p(10_000, 10_000), 4).unwrap();
 
         assert_eq!(outcome.created_nodes, vec![NodeId::new(5), NodeId::new(6)]);
-        assert_eq!(outcome.created_segments, vec![SegmentId::new(4), SegmentId::new(5)]);
+        assert_eq!(
+            outcome.created_segments,
+            vec![SegmentId::new(4), SegmentId::new(5)]
+        );
         assert!(outcome.updated_segments.is_empty());
         assert_eq!(
-            network.node(NodeId::new(2)).unwrap().incident_segments().len(),
+            network
+                .node(NodeId::new(2))
+                .unwrap()
+                .incident_segments()
+                .len(),
             5
         );
         assert_eq!(network.nodes().count(), 6);
@@ -1232,7 +1252,13 @@ pub(super) mod tests {
 
         let mut exact_new_piece = RoadNetwork::default();
         build(&mut exact_new_piece, p(0, 0), p(20_000, 0), 1).unwrap();
-        build(&mut exact_new_piece, p(10_000, -8_000), p(10_000, 12_000), 2).unwrap();
+        build(
+            &mut exact_new_piece,
+            p(10_000, -8_000),
+            p(10_000, 12_000),
+            2,
+        )
+        .unwrap();
         crate::road::invariant_tests::assert_invariants(&exact_new_piece);
 
         let mut short_new_piece = RoadNetwork::default();
