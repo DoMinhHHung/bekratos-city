@@ -85,6 +85,7 @@ pub(super) fn positive_collinear_overlap(
 
 /// Returns true when P projects into the open interior of A-B and is within radius_mm
 /// perpendicular distance of the segment body.
+#[cfg(test)]
 pub(super) fn projection_within_radius(
     p: WorldPos,
     a: WorldPos,
@@ -233,7 +234,11 @@ pub(super) fn compare_nonnegative_rationals(
         let right_quotient = right_numerator / right_denominator;
         if left_quotient != right_quotient {
             let ordering = left_quotient.cmp(&right_quotient);
-            return if reversed { ordering.reverse() } else { ordering };
+            return if reversed {
+                ordering.reverse()
+            } else {
+                ordering
+            };
         }
 
         left_numerator %= left_denominator;
@@ -255,10 +260,7 @@ pub(super) fn compare_nonnegative_rationals(
 }
 
 /// Rounds an exact rational millimetre coordinate to the nearest integer, ties away from zero.
-pub(super) fn round_half_away_from_zero(
-    numerator: i128,
-    denominator: i128,
-) -> Option<i64> {
+pub(super) fn round_half_away_from_zero(numerator: i128, denominator: i128) -> Option<i64> {
     if denominator <= 0 {
         return None;
     }
@@ -346,13 +348,13 @@ pub(super) fn expanded_bounds_intersect(
 #[cfg(test)]
 mod tests {
     use super::{
-        compare_nonnegative_rationals, expanded_bounds_intersect, orthogonal_projection,
-        point_on_segment, point_within_segment_radius, positive_collinear_overlap,
-        projection_within_radius, quantize_rational_point, round_half_away_from_zero,
-        segment_intersection, segments_intersect, squared_distance, RationalPoint,
+        RationalPoint, compare_nonnegative_rationals, expanded_bounds_intersect,
+        orthogonal_projection, point_on_segment, point_within_segment_radius,
+        positive_collinear_overlap, projection_within_radius, quantize_rational_point,
+        round_half_away_from_zero, segment_intersection, segments_intersect, squared_distance,
     };
-    use std::cmp::Ordering;
     use crate::road::types::WorldPos;
+    use std::cmp::Ordering;
 
     fn p(x: i64, z: i64) -> WorldPos {
         WorldPos::new(x, 0, z)
@@ -446,18 +448,9 @@ mod tests {
 
     #[test]
     fn rational_comparison_does_not_require_cross_multiplication() {
-        assert_eq!(
-            compare_nonnegative_rationals(1, 2, 2, 3),
-            Ordering::Less
-        );
-        assert_eq!(
-            compare_nonnegative_rationals(7, 14, 1, 2),
-            Ordering::Equal
-        );
-        assert_eq!(
-            compare_nonnegative_rationals(3, 4, 2, 3),
-            Ordering::Greater
-        );
+        assert_eq!(compare_nonnegative_rationals(1, 2, 2, 3), Ordering::Less);
+        assert_eq!(compare_nonnegative_rationals(7, 14, 1, 2), Ordering::Equal);
+        assert_eq!(compare_nonnegative_rationals(3, 4, 2, 3), Ordering::Greater);
     }
 
     #[test]
