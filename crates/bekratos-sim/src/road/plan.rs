@@ -527,7 +527,8 @@ impl RoadNetwork {
             let snapped_position =
                 quantize_rational_point(projection.point).ok_or(RoadError::InvalidIntersection)?;
             let node_id = self
-                .nodes()
+                .candidate_nodes(snapped_position, snapped_position, 0)
+                .into_iter()
                 .find(|node| node.position() == snapped_position)
                 .map(RoadNode::id);
             return Ok(ResolvedEndpoint {
