@@ -63,6 +63,14 @@ mod tests {
     use crate::SimulationPlugin;
 
     #[test]
+    fn simulation_plugin_installs_roads_without_presentation_plugins() {
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+
+        assert!(app.world().contains_resource::<RoadNetwork>());
+    }
+
+    #[test]
     fn plugin_registers_network_and_road_messages() {
         let mut app = App::new();
         app.add_plugins(RoadPlugin);
