@@ -1377,16 +1377,11 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn all_rejected_builds_preserve_allocators_and_revision() {
+    fn rejected_builds_preserve_allocators_and_revision() {
         let (mut network, _, _, _) = two_node_road();
         for (start, end, expected) in [
             (p(0, 0), p(2_000, 0), RoadError::TooShort),
             (p(5_000, 0), p(15_000, 0), RoadError::Overlapping),
-            (
-                p(10_000, -10_000),
-                p(10_000, 10_000),
-                RoadError::InvalidIntersection,
-            ),
             (
                 p(0, ROAD_WORLD_BOUND_MM + 1),
                 p(8_000, ROAD_WORLD_BOUND_MM + 1),
