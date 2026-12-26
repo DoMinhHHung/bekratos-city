@@ -4,9 +4,8 @@
 creative freedom of *Cities: Skylines* and *Cities: Skylines II*. It is written in **Rust** with the
 **Bevy** game engine.
 
-**Milestone status:** M0 — **Done**; M1a — **In Progress**. The current implementation work adds
-the headless road simulation in `bekratos-sim`; presentation and gameplay systems remain staged
-behind their owning milestones.
+Milestones, current status, and acceptance criteria are maintained in
+[MILESTONES.md](docs/MILESTONES.md).
 
 ## Tech stack
 
