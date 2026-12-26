@@ -1299,6 +1299,37 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn both_projection_regressions_snap_the_endpoint_to_the_existing_segment_body() {
+        for endpoint in [p(20_003, 19_997), p(19_997, 20_003)] {
+            let mut network = RoadNetwork::default();
+            build(&mut network, p(0, 0), p(40_000, 39_999), 1).unwrap();
+
+            let outcome = build(&mut network, p(40_000, 0), endpoint, 2).unwrap();
+
+            assert_eq!(network.nodes().count(), 4);
+            assert_eq!(network.segments().count(), 3);
+            assert_eq!(outcome.updated_segments, vec![SegmentId::new(1)]);
+            assert_eq!(outcome.created_nodes.len(), 2);
+            assert_eq!(outcome.created_segments.len(), 2);
+            crate::road::invariant_tests::assert_invariants(&network);
+        }
+    }
+
+    #[test]
+    fn body_snap_five_metres_from_old_endpoint_rejects_short_piece_atomically() {
+        let mut network = RoadNetwork::default();
+        build(&mut network, p(0, 0), p(20_000, 0), 1).unwrap();
+        let before = network.clone();
+
+        assert_eq!(
+            build(&mut network, p(5_000, 4_000), p(5_000, 12_000), 2),
+            Err(RoadError::TooShort)
+        );
+        assert_eq!(network, before);
+        crate::road::invariant_tests::assert_invariants(&network);
+    }
+
+    #[test]
     fn endpoint_body_proximity_just_outside_four_metres_is_not_rejected() {
         let mut network = RoadNetwork::default();
         build(&mut network, p(0, 0), p(20_000, 0), 1).unwrap();
