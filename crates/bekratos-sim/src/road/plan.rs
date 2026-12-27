@@ -1097,7 +1097,7 @@ pub(super) mod tests {
                 .unwrap()
                 .incident_segments()
                 .len(),
-            3
+            2
         );
         crate::road::invariant_tests::assert_invariants(&network);
 
@@ -1432,7 +1432,7 @@ pub(super) mod tests {
                 .unwrap()
                 .incident_segments()
                 .len(),
-            2
+            3
         );
         crate::road::invariant_tests::assert_invariants(&network);
     }
