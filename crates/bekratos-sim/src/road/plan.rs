@@ -1393,6 +1393,7 @@ pub(super) mod tests {
 
     #[test]
     fn both_dead_end_construction_orders_follow_node_clearance_contract() {
+        // The 1 mm offset is intentional: the reverse order is a near miss, not a crossing.
         let mut long_first = RoadNetwork::default();
         build(&mut long_first, p(0, 0), p(40_000, 0), 1).unwrap();
         let accepted = build(&mut long_first, p(20_000, 20_000), p(20_000, 1), 2).unwrap();
@@ -1410,6 +1411,30 @@ pub(super) mod tests {
         );
         assert_eq!(dead_end_first, before);
         crate::road::invariant_tests::assert_invariants(&dead_end_first);
+    }
+
+    #[test]
+    fn dead_end_first_then_exact_intersection_is_connected_by_a_shared_node() {
+        let mut network = RoadNetwork::default();
+        build(&mut network, p(20_000, 20_000), p(20_000, 0), 1).unwrap();
+
+        let outcome = build(&mut network, p(0, 0), p(40_000, 0), 2).unwrap();
+
+        assert_eq!(network.nodes().count(), 4);
+        assert_eq!(network.segments().count(), 3);
+        assert_eq!(
+            outcome.created_segments,
+            vec![SegmentId::new(2), SegmentId::new(3)]
+        );
+        assert_eq!(
+            network
+                .node(NodeId::new(2))
+                .unwrap()
+                .incident_segments()
+                .len(),
+            2
+        );
+        crate::road::invariant_tests::assert_invariants(&network);
     }
 
     #[test]
