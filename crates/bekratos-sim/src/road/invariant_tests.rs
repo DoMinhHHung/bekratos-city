@@ -307,7 +307,7 @@ fn random_coordinate(rng: &mut XorShift64) -> i64 {
 }
 
 fn random_nearby_offset(rng: &mut XorShift64) -> i64 {
-    i64::try_from(rng.range(6_001)).expect("random offset fits in i64") - 3_000
+    i64::try_from(rng.range(9_001)).expect("random offset fits in i64") - 4_500
 }
 
 fn random_position_near_topology(network: &RoadNetwork, rng: &mut XorShift64) -> Option<WorldPos> {
@@ -332,16 +332,19 @@ fn random_position_near_topology(network: &RoadNetwork, rng: &mut XorShift64) ->
     let segment = segments[rng.range(segments.len() as u64) as usize];
     let start = network.node(segment.start_node())?.position();
     let end = network.node(segment.end_node())?.position();
-    let midpoint = WorldPos::new(
-        start.x + (end.x - start.x) / 2,
-        0,
-        start.z + (end.z - start.z) / 2,
-    );
+    let parameter = i128::from(rng.range(1_000_001));
+    let denominator = 1_000_000_i128;
+    let along_x = i128::from(start.x)
+        + (i128::from(end.x) - i128::from(start.x)) * parameter / denominator;
+    let along_z = i128::from(start.z)
+        + (i128::from(end.z) - i128::from(start.z)) * parameter / denominator;
 
     Some(WorldPos::new(
-        midpoint.x + random_nearby_offset(rng),
+        i64::try_from(along_x).expect("point along segment x fits in i64")
+            + random_nearby_offset(rng),
         0,
-        midpoint.z + random_nearby_offset(rng),
+        i64::try_from(along_z).expect("point along segment z fits in i64")
+            + random_nearby_offset(rng),
     ))
 }
 
