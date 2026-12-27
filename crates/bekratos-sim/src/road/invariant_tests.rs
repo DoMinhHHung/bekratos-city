@@ -483,7 +483,8 @@ fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
 mod tests {
     use super::{
         NodeId, RoadNetwork, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos,
-        assert_invariants, check_invariants, run_seeded_sequence, segments_intersect,
+        assert_invariants, check_invariants, point_within_segment_radius, run_seeded_sequence,
+        segments_intersect,
     };
     use crate::road::types::RoadGeometry;
 
