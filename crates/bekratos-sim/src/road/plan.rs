@@ -17,6 +17,8 @@ use super::types::{
     ROAD_WORLD_BOUND_MM, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos,
 };
 
+const ROAD_CANDIDATE_PADDING_MM: i64 = ROAD_SNAP_DISTANCE_MM * 2;
+
 /// A validated description of one atomic network transition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoadPlan {
@@ -107,8 +109,29 @@ impl RoadNetwork {
         validate_input_position(start_input)?;
         validate_input_position(end_input)?;
 
-        let start = self.resolve_endpoint(start_input)?;
-        let end = self.resolve_endpoint(end_input)?;
+        let candidate_nodes = candidate_nodes_in(
+            &self.nodes,
+            start_input,
+            end_input,
+            ROAD_CANDIDATE_PADDING_MM,
+        );
+        let candidate_segments = candidate_segments_in(
+            &self.nodes,
+            &self.segments,
+            start_input,
+            end_input,
+            ROAD_CANDIDATE_PADDING_MM,
+        );
+        let start = self.resolve_endpoint_from_candidates(
+            start_input,
+            &candidate_nodes,
+            &candidate_segments,
+        )?;
+        let end = self.resolve_endpoint_from_candidates(
+            end_input,
+            &candidate_nodes,
+            &candidate_segments,
+        )?;
 
         if start.node_id.is_some() && start.node_id == end.node_id {
             return Err(RoadError::TooShort);
@@ -120,12 +143,11 @@ impl RoadNetwork {
             return Err(RoadError::TooShort);
         }
 
-        let candidates = self.candidate_segments(start.position, end.position);
         if start.body_segment_id.is_some() && start.body_segment_id == end.body_segment_id {
             return Err(RoadError::Overlapping);
         }
 
-        for &segment in &candidates {
+        for &segment in &candidate_segments {
             let (old_start, old_end) = self.segment_positions(segment);
             if positive_collinear_overlap(start.position, end.position, old_start, old_end)
                 || (point_on_segment(start.position, old_start, old_end)
@@ -148,7 +170,7 @@ impl RoadNetwork {
             }
         }
 
-        for node in self.candidate_nodes(start.position, end.position, ROAD_SNAP_DISTANCE_MM) {
+        for node in &candidate_nodes {
             if start.node_id == Some(node.id()) || end.node_id == Some(node.id()) {
                 continue;
             }
@@ -170,7 +192,7 @@ impl RoadNetwork {
             .into_iter()
             .flatten()
             .collect::<BTreeSet<_>>();
-        for &segment in &candidates {
+        for &segment in &candidate_segments {
             if endpoint_body_segments.contains(&segment.id()) {
                 continue;
             }
@@ -255,8 +277,8 @@ impl RoadNetwork {
         }
 
         let mut next_node_id = self.next_node_id;
-        let mut node_ids_by_position = self
-            .nodes()
+        let mut node_ids_by_position = candidate_nodes
+            .iter()
             .map(|node| (coordinate_key(node.position()), node.id()))
             .collect::<BTreeMap<_, _>>();
         let mut new_nodes = BTreeMap::new();
@@ -371,30 +393,13 @@ impl RoadNetwork {
             touch_node(self, &mut touched_nodes, segment.end_node()).connect_segment(segment.id());
         }
 
-        let final_nodes = self
-            .nodes
-            .iter()
-            .map(|(node_id, node)| (*node_id, node.clone()))
-            .chain(
-                touched_nodes
-                    .iter()
-                    .map(|(node_id, node)| (*node_id, node.clone())),
-            )
-            .collect::<BTreeMap<_, _>>();
-        let final_segments = self
-            .segments
-            .iter()
-            .map(|(segment_id, segment)| (*segment_id, segment.clone()))
-            .chain(
-                segment_upserts
-                    .iter()
-                    .map(|(segment_id, segment)| (*segment_id, segment.clone())),
-            )
-            .collect::<BTreeMap<_, _>>();
         let changed_segment_ids = segment_upserts.keys().copied().collect::<BTreeSet<_>>();
         validate_final_topology(
-            &final_nodes,
-            &final_segments,
+            self,
+            &candidate_nodes,
+            &candidate_segments,
+            &touched_nodes,
+            &segment_upserts,
             &changed_segment_ids,
             &created_nodes,
         )?;
@@ -468,11 +473,34 @@ impl RoadNetwork {
         })
     }
 
+    #[cfg(test)]
     fn resolve_endpoint(&self, position: WorldPos) -> Result<ResolvedEndpoint, RoadError> {
+        let candidate_nodes = candidate_nodes_in(
+            &self.nodes,
+            position,
+            position,
+            ROAD_CANDIDATE_PADDING_MM,
+        );
+        let candidate_segments = candidate_segments_in(
+            &self.nodes,
+            &self.segments,
+            position,
+            position,
+            ROAD_CANDIDATE_PADDING_MM,
+        );
+        self.resolve_endpoint_from_candidates(position, &candidate_nodes, &candidate_segments)
+    }
+
+    fn resolve_endpoint_from_candidates(
+        &self,
+        position: WorldPos,
+        candidate_nodes: &[&RoadNode],
+        candidate_segments: &[&RoadSegment],
+    ) -> Result<ResolvedEndpoint, RoadError> {
         let snap_squared = i128::from(ROAD_SNAP_DISTANCE_MM).pow(2);
-        let nearest_node = self
-            .candidate_nodes(position, position, ROAD_SNAP_DISTANCE_MM)
-            .into_iter()
+        let nearest_node = candidate_nodes
+            .iter()
+            .copied()
             .map(|node| (squared_distance(position, node.position()), node))
             .filter(|(distance, _)| *distance <= snap_squared)
             .min_by_key(|(distance, node)| (*distance, node.id()));
@@ -487,8 +515,17 @@ impl RoadNetwork {
 
         let mut nearest_projection: Option<(&RoadSegment, super::geometry::SegmentProjection)> =
             None;
-        for segment in self.candidate_segments(position, position) {
+        for &segment in candidate_segments {
             let (segment_start, segment_end) = self.segment_positions(segment);
+            if !expanded_bounds_intersect(
+                position,
+                position,
+                segment_start,
+                segment_end,
+                ROAD_SNAP_DISTANCE_MM,
+            ) {
+                continue;
+            }
             let Some(projection) = orthogonal_projection(position, segment_start, segment_end)
             else {
                 continue;
@@ -526,11 +563,10 @@ impl RoadNetwork {
         if let Some((segment, projection)) = nearest_projection {
             let snapped_position =
                 quantize_rational_point(projection.point).ok_or(RoadError::InvalidIntersection)?;
-            let node_id = self
-                .candidate_nodes(snapped_position, snapped_position, 0)
-                .into_iter()
+            let node_id = candidate_nodes
+                .iter()
                 .find(|node| node.position() == snapped_position)
-                .map(RoadNode::id);
+                .map(|node| node.id());
             return Ok(ResolvedEndpoint {
                 position: snapped_position,
                 node_id,
@@ -543,33 +579,6 @@ impl RoadNetwork {
             node_id: None,
             body_segment_id: None,
         })
-    }
-
-    /// Collects every node that can be relevant to snap, pass-through, or clearance queries.
-    /// The expanded axis-aligned bounds are a safe early filter for the exact 4 m tests.
-    fn candidate_nodes(&self, start: WorldPos, end: WorldPos, padding_mm: i64) -> Vec<&RoadNode> {
-        let padding = i128::from(padding_mm);
-        let min_x = i128::from(start.x.min(end.x)) - padding;
-        let max_x = i128::from(start.x.max(end.x)) + padding;
-        let min_z = i128::from(start.z.min(end.z)) - padding;
-        let max_z = i128::from(start.z.max(end.z)) + padding;
-
-        self.nodes()
-            .filter(|node| {
-                let position = node.position();
-                (min_x..=max_x).contains(&i128::from(position.x))
-                    && (min_z..=max_z).contains(&i128::from(position.z))
-            })
-            .collect()
-    }
-
-    fn candidate_segments(&self, start: WorldPos, end: WorldPos) -> Vec<&RoadSegment> {
-        self.segments()
-            .filter(|segment| {
-                let (old_start, old_end) = self.segment_positions(segment);
-                expanded_bounds_intersect(start, end, old_start, old_end, ROAD_SNAP_DISTANCE_MM)
-            })
-            .collect()
     }
 
     fn segment_positions(&self, segment: &RoadSegment) -> (WorldPos, WorldPos) {
@@ -748,38 +757,55 @@ fn candidate_segments_in<'a>(
         .collect()
 }
 
+fn node_position_in(
+    network: &RoadNetwork,
+    touched_nodes: &BTreeMap<NodeId, RoadNode>,
+    node_id: NodeId,
+) -> WorldPos {
+    touched_nodes
+        .get(&node_id)
+        .or_else(|| network.node(node_id))
+        .expect("road segment endpoint must exist")
+        .position()
+}
+
 fn segment_positions_in(
-    nodes: &BTreeMap<NodeId, RoadNode>,
+    network: &RoadNetwork,
+    touched_nodes: &BTreeMap<NodeId, RoadNode>,
     segment: &RoadSegment,
 ) -> (WorldPos, WorldPos) {
     (
-        nodes
-            .get(&segment.start_node())
-            .expect("segment start node must exist")
-            .position(),
-        nodes
-            .get(&segment.end_node())
-            .expect("segment end node must exist")
-            .position(),
+        node_position_in(network, touched_nodes, segment.start_node()),
+        node_position_in(network, touched_nodes, segment.end_node()),
     )
 }
 
 fn validate_final_topology(
-    nodes: &BTreeMap<NodeId, RoadNode>,
-    segments: &BTreeMap<SegmentId, RoadSegment>,
+    network: &RoadNetwork,
+    candidate_nodes: &[&RoadNode],
+    candidate_segments: &[&RoadSegment],
+    touched_nodes: &BTreeMap<NodeId, RoadNode>,
+    segment_upserts: &BTreeMap<SegmentId, RoadSegment>,
     changed_segment_ids: &BTreeSet<SegmentId>,
     created_node_ids: &[NodeId],
 ) -> Result<(), RoadError> {
     for changed_id in changed_segment_ids {
-        let changed = segments
+        let changed = segment_upserts
             .get(changed_id)
             .ok_or(RoadError::InvalidIntersection)?;
-        let (changed_start, changed_end) = segment_positions_in(nodes, changed);
-        for other in segments.values() {
+        let (changed_start, changed_end) =
+            segment_positions_in(network, touched_nodes, changed);
+
+        for other in candidate_segments
+            .iter()
+            .copied()
+            .filter(|segment| !segment_upserts.contains_key(&segment.id()))
+            .chain(segment_upserts.values())
+        {
             if other.id() == changed.id() {
                 continue;
             }
-            let (other_start, other_end) = segment_positions_in(nodes, other);
+            let (other_start, other_end) = segment_positions_in(network, touched_nodes, other);
             if positive_collinear_overlap(changed_start, changed_end, other_start, other_end) {
                 return Err(RoadError::InvalidIntersection);
             }
@@ -790,7 +816,11 @@ fn validate_final_topology(
             }
         }
 
-        for node in candidate_nodes_in(nodes, changed_start, changed_end, ROAD_SNAP_DISTANCE_MM) {
+        for node in candidate_nodes
+            .iter()
+            .copied()
+            .chain(touched_nodes.values())
+        {
             if node.id() == changed.start_node() || node.id() == changed.end_node() {
                 continue;
             }
@@ -806,18 +836,20 @@ fn validate_final_topology(
     }
 
     for node_id in created_node_ids {
-        let node = nodes.get(node_id).ok_or(RoadError::InvalidIntersection)?;
-        for segment in candidate_segments_in(
-            nodes,
-            segments,
-            node.position(),
-            node.position(),
-            ROAD_SNAP_DISTANCE_MM,
-        ) {
+        let node = touched_nodes
+            .get(node_id)
+            .or_else(|| network.node(*node_id))
+            .ok_or(RoadError::InvalidIntersection)?;
+        for segment in candidate_segments
+            .iter()
+            .copied()
+            .filter(|segment| !segment_upserts.contains_key(&segment.id()))
+            .chain(segment_upserts.values())
+        {
             if segment.start_node() == node.id() || segment.end_node() == node.id() {
                 continue;
             }
-            let (start, end) = segment_positions_in(nodes, segment);
+            let (start, end) = segment_positions_in(network, touched_nodes, segment);
             if point_within_segment_radius(node.position(), start, end, ROAD_SNAP_DISTANCE_MM) {
                 return Err(RoadError::InvalidIntersection);
             }
