@@ -18,12 +18,6 @@ fn orient(a: WorldPos, b: WorldPos, c: WorldPos) -> i128 {
     ab_x * ac_z - ab_z * ac_x
 }
 
-fn point_on_segment(p: WorldPos, a: WorldPos, b: WorldPos) -> bool {
-    orient(a, b, p) == 0
-        && (a.x.min(b.x)..=a.x.max(b.x)).contains(&p.x)
-        && (a.z.min(b.z)..=a.z.max(b.z)).contains(&p.z)
-}
-
 fn segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> bool {
     let r_x = i128::from(b.x) - i128::from(a.x);
     let r_z = i128::from(b.z) - i128::from(a.z);
@@ -316,10 +310,7 @@ fn random_nearby_offset(rng: &mut XorShift64) -> i64 {
     i64::try_from(rng.range(6_001)).expect("random offset fits in i64") - 3_000
 }
 
-fn random_position_near_topology(
-    network: &RoadNetwork,
-    rng: &mut XorShift64,
-) -> Option<WorldPos> {
+fn random_position_near_topology(network: &RoadNetwork, rng: &mut XorShift64) -> Option<WorldPos> {
     if rng.range(2) == 0 {
         let nodes: Vec<_> = network.nodes().collect();
         if nodes.is_empty() {
@@ -425,21 +416,15 @@ fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
                     WorldPos::new(edge, 0, z + 10_000),
                 )
             } else {
-                let start = random_position_near_topology(&network, &mut rng)
-                    .unwrap_or_else(|| WorldPos::new(
-                        random_coordinate(&mut rng),
-                        0,
-                        random_coordinate(&mut rng),
-                    ));
-                let mut end = random_position_near_topology(&network, &mut rng)
-                    .unwrap_or_else(|| WorldPos::new(
-                        random_coordinate(&mut rng),
-                        0,
-                        random_coordinate(&mut rng),
-                    ));
-                if squared_distance(start, end)
-                    < i128::from(ROAD_MIN_SEGMENT_LENGTH_MM).pow(2)
-                {
+                let start =
+                    random_position_near_topology(&network, &mut rng).unwrap_or_else(|| {
+                        WorldPos::new(random_coordinate(&mut rng), 0, random_coordinate(&mut rng))
+                    });
+                let mut end =
+                    random_position_near_topology(&network, &mut rng).unwrap_or_else(|| {
+                        WorldPos::new(random_coordinate(&mut rng), 0, random_coordinate(&mut rng))
+                    });
+                if squared_distance(start, end) < i128::from(ROAD_MIN_SEGMENT_LENGTH_MM).pow(2) {
                     end = WorldPos::new(start.x + 10_000, 0, start.z);
                 }
                 (start, end)
