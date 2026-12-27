@@ -411,10 +411,39 @@ impl RoadNetwork {
         }
 
         let changed_segment_ids = segment_upserts.keys().copied().collect::<BTreeSet<_>>();
+        // Pieces of a split road can reach far beyond the submitted road, so validation also needs
+        // everything near each original segment that is being split.
+        let split_bounds = split_positions_by_segment
+            .keys()
+            .filter_map(|id| self.segment(*id))
+            .map(|segment| self.segment_positions(segment))
+            .collect::<Vec<_>>();
+        let (validation_nodes, validation_segments) = if split_bounds.is_empty() {
+            (candidate_nodes, candidate_segments)
+        } else {
+            let mut bounds = split_bounds;
+            bounds.push((start_input, end_input));
+            let is_near = |a: WorldPos, b: WorldPos| {
+                bounds.iter().any(|&(start, end)| {
+                    expanded_bounds_intersect(start, end, a, b, ROAD_CANDIDATE_PADDING_MM)
+                })
+            };
+            (
+                self.nodes()
+                    .filter(|node| is_near(node.position(), node.position()))
+                    .collect::<Vec<_>>(),
+                self.segments()
+                    .filter(|segment| {
+                        let (a, b) = self.segment_positions(segment);
+                        is_near(a, b)
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        };
         validate_final_topology(
             self,
-            &candidate_nodes,
-            &candidate_segments,
+            &validation_nodes,
+            &validation_segments,
             &touched_nodes,
             &segment_upserts,
             &changed_segment_ids,
@@ -1138,6 +1167,20 @@ pub(super) mod tests {
                 assert_rejected_unchanged(&mut network, start, end, RoadError::Overlapping);
             }
         }
+    }
+
+    #[test]
+    fn split_piece_is_validated_far_from_the_submitted_road() {
+        let mut network = RoadNetwork::default();
+        build(&mut network, p(0, 0), p(400_000, 399_999), 1).unwrap();
+        // Just over 4 m from the long road, but just under 4 m from its piece after the split.
+        build(&mut network, p(338_872, 344_528), p(317_659, 365_741), 1).unwrap();
+        assert_rejected_unchanged(
+            &mut network,
+            p(40_000, 0),
+            p(21_994, 17_994),
+            RoadError::InvalidIntersection,
+        );
     }
 
     #[test]
