@@ -17,7 +17,7 @@ use super::types::{
     ROAD_WORLD_BOUND_MM, RoadGeometry, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos,
 };
 
-const ROAD_CANDIDATE_PADDING_MM: i64 = ROAD_SNAP_DISTANCE_MM * 2;
+const ROAD_CANDIDATE_PADDING_MM: i64 = ROAD_SNAP_DISTANCE_MM * 2 + 1;
 
 /// A validated description of one atomic network transition.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,6 +141,23 @@ impl RoadNetwork {
             || squared_distance(start.position, end.position) < minimum_length_squared
         {
             return Err(RoadError::TooShort);
+        }
+
+        let body_snap_reaches_same_segment_endpoint = [
+            (start.body_segment_id, end.node_id),
+            (end.body_segment_id, start.node_id),
+        ]
+        .into_iter()
+        .any(|(body_segment_id, node_id)| {
+            let (Some(segment_id), Some(node_id)) = (body_segment_id, node_id) else {
+                return false;
+            };
+            self.segment(segment_id).is_some_and(|segment| {
+                segment.start_node() == node_id || segment.end_node() == node_id
+            })
+        });
+        if body_snap_reaches_same_segment_endpoint {
+            return Err(RoadError::Overlapping);
         }
 
         if start.body_segment_id.is_some() && start.body_segment_id == end.body_segment_id {
@@ -1107,6 +1124,30 @@ pub(super) mod tests {
             p(16_000, 0),
             RoadError::Overlapping,
         );
+    }
+
+    #[test]
+    fn body_snap_to_other_endpoint_of_same_segment_is_overlapping_in_both_directions() {
+        for (segment_end, body_snap) in [
+            (p(40_000, 0), p(20_000, 1_000)),
+            (p(40_000, 39_999), p(20_003, 19_997)),
+        ] {
+            for reverse in [false, true] {
+                let mut network = RoadNetwork::default();
+                build(&mut network, p(0, 0), segment_end, 1).unwrap();
+                let (start, end) = if reverse {
+                    (segment_end, body_snap)
+                } else {
+                    (body_snap, segment_end)
+                };
+                assert_rejected_unchanged(
+                    &mut network,
+                    start,
+                    end,
+                    RoadError::Overlapping,
+                );
+            }
+        }
     }
 
     #[test]

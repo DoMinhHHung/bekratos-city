@@ -61,8 +61,10 @@ fn segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> boo
         u_numerator = -u_numerator;
     }
 
-    (0..=denominator).contains(&t_numerator)
-        && (0..=denominator).contains(&u_numerator)
+    !opposite_signs(t_numerator, denominator)
+        && !opposite_signs(denominator - t_numerator, denominator)
+        && !opposite_signs(u_numerator, denominator)
+        && !opposite_signs(denominator - u_numerator, denominator)
 }
 
 fn positive_collinear_overlap(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> bool {
