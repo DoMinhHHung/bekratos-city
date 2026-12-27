@@ -334,10 +334,10 @@ fn random_position_near_topology(network: &RoadNetwork, rng: &mut XorShift64) ->
     let end = network.node(segment.end_node())?.position();
     let parameter = i128::from(rng.range(1_000_001));
     let denominator = 1_000_000_i128;
-    let along_x = i128::from(start.x)
-        + (i128::from(end.x) - i128::from(start.x)) * parameter / denominator;
-    let along_z = i128::from(start.z)
-        + (i128::from(end.z) - i128::from(start.z)) * parameter / denominator;
+    let along_x =
+        i128::from(start.x) + (i128::from(end.x) - i128::from(start.x)) * parameter / denominator;
+    let along_z =
+        i128::from(start.z) + (i128::from(end.z) - i128::from(start.z)) * parameter / denominator;
 
     Some(WorldPos::new(
         i64::try_from(along_x).expect("point along segment x fits in i64")
