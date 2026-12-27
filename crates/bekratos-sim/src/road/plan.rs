@@ -810,8 +810,7 @@ fn validate_final_topology(
         let changed = segment_upserts
             .get(changed_id)
             .ok_or(RoadError::InvalidIntersection)?;
-        let (changed_start, changed_end) =
-            segment_positions_in(network, touched_nodes, changed);
+        let (changed_start, changed_end) = segment_positions_in(network, touched_nodes, changed);
 
         for other in candidate_segments
             .iter()
@@ -1140,12 +1139,7 @@ pub(super) mod tests {
                 } else {
                     (body_snap, segment_end)
                 };
-                assert_rejected_unchanged(
-                    &mut network,
-                    start,
-                    end,
-                    RoadError::Overlapping,
-                );
+                assert_rejected_unchanged(&mut network, start, end, RoadError::Overlapping);
             }
         }
     }
