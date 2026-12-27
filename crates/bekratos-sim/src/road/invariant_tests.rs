@@ -622,12 +622,31 @@ mod tests {
 
     #[test]
     fn dead_end_first_then_nearby_road_is_rejected_without_mutation() {
+        let dead_end_start = p(20_000, 20_000);
+        let dead_end_end = p(20_000, 1);
+        let proposed_start = p(0, 0);
+        let proposed_end = p(40_000, 0);
+
+        // This is a deliberate 1 mm near miss, not an initial geometric intersection.
+        assert!(!segments_intersect(
+            dead_end_start,
+            dead_end_end,
+            proposed_start,
+            proposed_end
+        ));
+        assert!(point_within_segment_radius(
+            dead_end_end,
+            proposed_start,
+            proposed_end,
+            super::ROAD_SNAP_DISTANCE_MM
+        ));
+
         let mut network = RoadNetwork::default();
         let plan = network
             .plan(crate::road::messages::RoadCommand::BuildStraight {
                 id: crate::road::messages::RoadCommandId::new(1),
-                start: p(20_000, 20_000),
-                end: p(20_000, 1),
+                start: dead_end_start,
+                end: dead_end_end,
                 road_type: RoadTypeId::new(1),
             })
             .unwrap();
