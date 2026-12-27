@@ -492,12 +492,8 @@ impl RoadNetwork {
 
     #[cfg(test)]
     fn resolve_endpoint(&self, position: WorldPos) -> Result<ResolvedEndpoint, RoadError> {
-        let candidate_nodes = candidate_nodes_in(
-            &self.nodes,
-            position,
-            position,
-            ROAD_CANDIDATE_PADDING_MM,
-        );
+        let candidate_nodes =
+            candidate_nodes_in(&self.nodes, position, position, ROAD_CANDIDATE_PADDING_MM);
         let candidate_segments = candidate_segments_in(
             &self.nodes,
             &self.segments,
