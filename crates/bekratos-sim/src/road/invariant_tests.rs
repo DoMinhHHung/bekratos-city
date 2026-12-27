@@ -25,20 +25,44 @@ fn point_on_segment(p: WorldPos, a: WorldPos, b: WorldPos) -> bool {
 }
 
 fn segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> bool {
-    let o1 = orient(a, b, c);
-    let o2 = orient(a, b, d);
-    let o3 = orient(c, d, a);
-    let o4 = orient(c, d, b);
+    let r_x = i128::from(b.x) - i128::from(a.x);
+    let r_z = i128::from(b.z) - i128::from(a.z);
+    let s_x = i128::from(d.x) - i128::from(c.x);
+    let s_z = i128::from(d.z) - i128::from(c.z);
+    let offset_x = i128::from(c.x) - i128::from(a.x);
+    let offset_z = i128::from(c.z) - i128::from(a.z);
 
-    if (o1 == 0 && point_on_segment(c, a, b))
-        || (o2 == 0 && point_on_segment(d, a, b))
-        || (o3 == 0 && point_on_segment(a, c, d))
-        || (o4 == 0 && point_on_segment(b, c, d))
-    {
-        return true;
+    let mut denominator = r_x * s_z - r_z * s_x;
+    let mut t_numerator = offset_x * s_z - offset_z * s_x;
+    let mut u_numerator = offset_x * r_z - offset_z * r_x;
+
+    if denominator == 0 {
+        let first_collinearity = offset_x * r_z - offset_z * r_x;
+        let second_collinearity = offset_x * s_z - offset_z * s_x;
+        if first_collinearity != 0 || second_collinearity != 0 {
+            return false;
+        }
+        if r_x == 0 && r_z == 0 && s_x == 0 && s_z == 0 {
+            return a == c;
+        }
+
+        let use_x_axis = r_x.abs().max(s_x.abs()) >= r_z.abs().max(s_z.abs());
+        let (a0, a1, c0, c1) = if use_x_axis {
+            (a.x.min(b.x), a.x.max(b.x), c.x.min(d.x), c.x.max(d.x))
+        } else {
+            (a.z.min(b.z), a.z.max(b.z), c.z.min(d.z), c.z.max(d.z))
+        };
+        return a0.max(c0) <= a1.min(c1);
     }
 
-    opposite_signs(o1, o2) && opposite_signs(o3, o4)
+    if denominator < 0 {
+        denominator = -denominator;
+        t_numerator = -t_numerator;
+        u_numerator = -u_numerator;
+    }
+
+    (0..=denominator).contains(&t_numerator)
+        && (0..=denominator).contains(&u_numerator)
 }
 
 fn positive_collinear_overlap(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> bool {
@@ -283,7 +307,49 @@ struct SequenceRun {
 }
 
 fn random_coordinate(rng: &mut XorShift64) -> i64 {
-    (rng.range(17) as i64 - 8) * 5_000
+    i64::try_from(rng.range(160_001)).expect("random coordinate fits in i64") - 80_000
+}
+
+fn random_nearby_offset(rng: &mut XorShift64) -> i64 {
+    i64::try_from(rng.range(6_001)).expect("random offset fits in i64") - 3_000
+}
+
+fn random_position_near_topology(
+    network: &RoadNetwork,
+    rng: &mut XorShift64,
+) -> Option<WorldPos> {
+    if rng.range(2) == 0 {
+        let nodes: Vec<_> = network.nodes().collect();
+        if nodes.is_empty() {
+            return None;
+        }
+        let node = nodes[rng.range(nodes.len() as u64) as usize];
+        let position = node.position();
+        return Some(WorldPos::new(
+            position.x + random_nearby_offset(rng),
+            0,
+            position.z + random_nearby_offset(rng),
+        ));
+    }
+
+    let segments: Vec<_> = network.segments().collect();
+    if segments.is_empty() {
+        return None;
+    }
+    let segment = segments[rng.range(segments.len() as u64) as usize];
+    let start = network.node(segment.start_node())?.position();
+    let end = network.node(segment.end_node())?.position();
+    let midpoint = WorldPos::new(
+        start.x + (end.x - start.x) / 2,
+        0,
+        start.z + (end.z - start.z) / 2,
+    );
+
+    Some(WorldPos::new(
+        midpoint.x + random_nearby_offset(rng),
+        0,
+        midpoint.z + random_nearby_offset(rng),
+    ))
 }
 
 fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
@@ -357,21 +423,24 @@ fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
                     WorldPos::new(edge, 0, z + 10_000),
                 )
             } else {
-                let start_x = random_coordinate(&mut rng);
-                let start_z = random_coordinate(&mut rng);
-                let mut end_x = random_coordinate(&mut rng);
-                let end_z = random_coordinate(&mut rng);
-                if squared_distance(
-                    WorldPos::new(start_x, 0, start_z),
-                    WorldPos::new(end_x, 0, end_z),
-                ) < i128::from(ROAD_MIN_SEGMENT_LENGTH_MM).pow(2)
+                let start = random_position_near_topology(&network, &mut rng)
+                    .unwrap_or_else(|| WorldPos::new(
+                        random_coordinate(&mut rng),
+                        0,
+                        random_coordinate(&mut rng),
+                    ));
+                let mut end = random_position_near_topology(&network, &mut rng)
+                    .unwrap_or_else(|| WorldPos::new(
+                        random_coordinate(&mut rng),
+                        0,
+                        random_coordinate(&mut rng),
+                    ));
+                if squared_distance(start, end)
+                    < i128::from(ROAD_MIN_SEGMENT_LENGTH_MM).pow(2)
                 {
-                    end_x += 10_000;
+                    end = WorldPos::new(start.x + 10_000, 0, start.z);
                 }
-                (
-                    WorldPos::new(start_x, 0, start_z),
-                    WorldPos::new(end_x, 0, end_z),
-                )
+                (start, end)
             };
 
             RoadCommand::BuildStraight {
@@ -424,12 +493,21 @@ fn run_seeded_sequence(seed: u64, command_count: usize) -> SequenceRun {
 mod tests {
     use super::{
         NodeId, RoadNetwork, RoadNode, RoadSegment, RoadTypeId, SegmentId, WorldPos,
-        assert_invariants, check_invariants, run_seeded_sequence,
+        assert_invariants, check_invariants, run_seeded_sequence, segments_intersect,
     };
     use crate::road::types::RoadGeometry;
 
     fn p(x: i64, z: i64) -> WorldPos {
         WorldPos::new(x, 0, z)
+    }
+
+    #[test]
+    fn parametric_oracle_intersection_covers_crossings_touches_and_collinear_overlap() {
+        assert!(segments_intersect(p(0, 0), p(10, 10), p(0, 10), p(10, 0)));
+        assert!(segments_intersect(p(0, 0), p(10, 0), p(10, 0), p(20, 0)));
+        assert!(segments_intersect(p(0, 0), p(20, 0), p(5, 0), p(15, 0)));
+        assert!(!segments_intersect(p(0, 0), p(10, 0), p(11, 0), p(20, 0)));
+        assert!(!segments_intersect(p(0, 0), p(10, 0), p(0, 1), p(10, 1)));
     }
 
     #[test]
