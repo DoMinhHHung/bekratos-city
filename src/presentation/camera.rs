@@ -49,11 +49,13 @@ fn spawn_camera_and_ground(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     commands.spawn((
-        Mesh3d(meshes.add(
-            Plane3d::default()
-                .mesh()
-                .size(GROUND_SIZE_METRES, GROUND_SIZE_METRES),
-        )),
+        Mesh3d(
+            meshes.add(
+                Plane3d::default()
+                    .mesh()
+                    .size(GROUND_SIZE_METRES, GROUND_SIZE_METRES),
+            ),
+        ),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::srgb(0.24, 0.29, 0.25),
             perceptual_roughness: 1.0,
@@ -98,13 +100,9 @@ fn update_camera_rig(
         delta_seconds,
     );
 
-    let rotate = axis_value(
-        keys.pressed(KeyCode::KeyE),
-        keys.pressed(KeyCode::KeyQ),
-    );
-    rig.yaw_radians =
-        (rig.yaw_radians + rotate * CAMERA_ROTATE_SPEED * delta_seconds)
-            .rem_euclid(std::f32::consts::TAU);
+    let rotate = axis_value(keys.pressed(KeyCode::KeyE), keys.pressed(KeyCode::KeyQ));
+    rig.yaw_radians = (rig.yaw_radians + rotate * CAMERA_ROTATE_SPEED * delta_seconds)
+        .rem_euclid(std::f32::consts::TAU);
 
     let scroll_delta = wheel_events
         .read()
@@ -150,8 +148,7 @@ fn clamp_zoom_distance(distance: f32, scroll_delta: f32) -> f32 {
     } else {
         0.0
     };
-    (distance - scroll_delta * CAMERA_ZOOM_SPEED)
-        .clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE)
+    (distance - scroll_delta * CAMERA_ZOOM_SPEED).clamp(CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE)
 }
 
 fn camera_transform(rig: &CameraRig) -> Transform {
@@ -173,15 +170,11 @@ mod tests {
     use bevy::prelude::*;
     use bevy::time::{Real, Time};
 
-    use crate::simulation::{
-        SimulationPlugin,
-        road::RoadNetwork,
-        schedule::SimulationClock,
-    };
+    use crate::simulation::{SimulationPlugin, road::RoadNetwork, schedule::SimulationClock};
 
     use super::{
-        CAMERA_MAX_DISTANCE, CAMERA_MIN_DISTANCE, CameraRig, MainCamera,
-        clamp_zoom_distance, move_target, update_camera_rig,
+        CAMERA_MAX_DISTANCE, CAMERA_MIN_DISTANCE, CameraRig, MainCamera, clamp_zoom_distance,
+        move_target, update_camera_rig,
     };
 
     #[test]
@@ -190,12 +183,7 @@ mod tests {
         assert!((forward.x).abs() < 0.001);
         assert!((forward.z + 80.0).abs() < 0.001);
 
-        let rotated_forward = move_target(
-            Vec3::ZERO,
-            std::f32::consts::FRAC_PI_2,
-            Vec2::Y,
-            1.0,
-        );
+        let rotated_forward = move_target(Vec3::ZERO, std::f32::consts::FRAC_PI_2, Vec2::Y, 1.0);
         assert!((rotated_forward.x + 80.0).abs() < 0.001);
         assert!((rotated_forward.z).abs() < 0.001);
     }
@@ -229,8 +217,7 @@ mod tests {
         app.init_resource::<ButtonInput<KeyCode>>();
         app.add_message::<MouseWheel>();
         app.init_resource::<CameraRig>();
-        app.world_mut()
-            .spawn((MainCamera, Transform::default()));
+        app.world_mut().spawn((MainCamera, Transform::default()));
         app.add_systems(Update, update_camera_rig);
 
         let network_before = app.world().resource::<RoadNetwork>().clone();
@@ -241,10 +228,7 @@ mod tests {
             .press(KeyCode::KeyW);
         app.world_mut().run_schedule(Update);
 
-        assert_eq!(
-            app.world().resource::<RoadNetwork>(),
-            &network_before
-        );
+        assert_eq!(app.world().resource::<RoadNetwork>(), &network_before);
         assert_eq!(
             app.world().resource::<SimulationClock>().tick(),
             tick_before
