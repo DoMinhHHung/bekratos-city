@@ -68,6 +68,8 @@ fn sync_road_meshes(
     network: Res<RoadNetwork>,
     assets: Res<RoadMeshAssets>,
     mut index: ResMut<RoadMeshIndex>,
+    segment_visuals: Query<&SegmentVisual>,
+    node_visuals: Query<&NodeVisual>,
 ) {
     let revision = network.revision();
     if index.last_revision == Some(revision) {
@@ -100,7 +102,16 @@ fn sync_road_meshes(
         let transform = segment_transform(start, end);
 
         if let Some(entity) = index.segments.get(&segment.id()).copied() {
-            commands.entity(entity).insert(transform);
+            let entity_matches = segment_visuals
+                .get(entity)
+                .is_ok_and(|visual| visual.0 == segment.id());
+            if entity_matches {
+                commands.entity(entity).insert(transform);
+            } else {
+                commands
+                    .entity(entity)
+                    .insert((transform, SegmentVisual(segment.id())));
+            }
         } else {
             let entity = commands
                 .spawn((
@@ -131,7 +142,14 @@ fn sync_road_meshes(
     for node in network.nodes() {
         let transform = node_transform(node.position());
         if let Some(entity) = index.nodes.get(&node.id()).copied() {
-            commands.entity(entity).insert(transform);
+            let entity_matches = node_visuals
+                .get(entity)
+                .is_ok_and(|visual| visual.0 == node.id());
+            if entity_matches {
+                commands.entity(entity).insert(transform);
+            } else {
+                commands.entity(entity).insert((transform, NodeVisual(node.id())));
+            }
         } else {
             let entity = commands
                 .spawn((
@@ -267,10 +285,8 @@ mod tests {
             .find(|segment| {
                 let start = network.node(segment.start_node()).unwrap().position();
                 let end = network.node(segment.end_node()).unwrap().position();
-                (start == WorldPos::new(0, 0, 12_000)
-                    && end == WorldPos::new(0, 0, 0))
-                    || (end == WorldPos::new(0, 0, 12_000)
-                        && start == WorldPos::new(0, 0, 0))
+                (start == WorldPos::new(0, 0, 12_000) && end == WorldPos::new(0, 0, 0))
+                    || (end == WorldPos::new(0, 0, 12_000) && start == WorldPos::new(0, 0, 0))
             })
             .expect("branch segment must exist")
             .id()
@@ -279,17 +295,14 @@ mod tests {
     fn clear_visual_projection(app: &mut App) {
         let entities = {
             let world = app.world_mut();
-            let mut query = world.query_filtered::<
-                Entity,
-                Or<(With<SegmentVisual>, With<NodeVisual>)>,
-            >();
+            let mut query =
+                world.query_filtered::<Entity, Or<(With<SegmentVisual>, With<NodeVisual>)>>();
             query.iter(world).collect::<Vec<_>>()
         };
         for entity in entities {
             app.world_mut().entity_mut(entity).despawn();
         }
-        app.world_mut()
-            .insert_resource(RoadMeshIndex::default());
+        app.world_mut().insert_resource(RoadMeshIndex::default());
     }
 
     #[test]
@@ -412,7 +425,11 @@ mod tests {
             .map(|(_, mesh, material)| (mesh.id(), material.id()))
             .collect();
         assert!(!segment_assets.is_empty());
-        assert!(segment_assets.iter().all(|asset| *asset == segment_assets[0]));
+        assert!(
+            segment_assets
+                .iter()
+                .all(|asset| *asset == segment_assets[0])
+        );
 
         let world = app.world_mut();
         let mut node_query =
