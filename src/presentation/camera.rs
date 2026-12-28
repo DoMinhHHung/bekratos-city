@@ -66,7 +66,7 @@ fn spawn_camera_and_ground(
         Transform::from_xyz(-120.0, 180.0, 100.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
-    commands.spawn((Camera3d::default(), camera_transform(rig), MainCamera));
+    commands.spawn((Camera3d::default(), camera_transform(&rig), MainCamera));
 }
 
 fn update_camera_rig(
