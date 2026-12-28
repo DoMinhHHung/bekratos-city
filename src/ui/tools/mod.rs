@@ -349,8 +349,7 @@ fn point_to_segment_distance_squared_mm(
 
     let offset_x = point.x as f64 - start_x;
     let offset_z = point.z as f64 - start_z;
-    let projection = ((offset_x * delta_x + offset_z * delta_z) / length_squared)
-        .clamp(0.0, 1.0);
+    let projection = ((offset_x * delta_x + offset_z * delta_z) / length_squared).clamp(0.0, 1.0);
     let closest_x = start_x + projection * delta_x;
     let closest_z = start_z + projection * delta_z;
     let distance_x = point.x as f64 - closest_x;
@@ -413,14 +412,11 @@ mod tests {
 
     #[test]
     fn ray_conversion_rounds_positive_and_negative_mm_coordinates() {
-        let positive =
-            ray_to_world_pos(Vec3::new(1.2344, 10.0, -2.3454), Vec3::NEG_Y).unwrap();
+        let positive = ray_to_world_pos(Vec3::new(1.2344, 10.0, -2.3454), Vec3::NEG_Y).unwrap();
         assert_eq!(positive, WorldPos::new(1_234, 0, -2_345));
 
-        let positive_half_mm =
-            ray_to_world_pos(Vec3::new(0.0005, 1.0, 0.0), Vec3::NEG_Y).unwrap();
-        let negative_half_mm =
-            ray_to_world_pos(Vec3::new(-0.0005, 1.0, 0.0), Vec3::NEG_Y).unwrap();
+        let positive_half_mm = ray_to_world_pos(Vec3::new(0.0005, 1.0, 0.0), Vec3::NEG_Y).unwrap();
+        let negative_half_mm = ray_to_world_pos(Vec3::new(-0.0005, 1.0, 0.0), Vec3::NEG_Y).unwrap();
         assert_eq!(positive_half_mm.x, 1);
         assert_eq!(negative_half_mm.x, -1);
         assert_eq!(positive_half_mm.y, 0);
@@ -431,9 +427,7 @@ mod tests {
     fn ray_conversion_rejects_parallel_upward_non_finite_and_behind_plane_rays() {
         assert!(ray_to_world_pos(Vec3::new(0.0, 1.0, 0.0), Vec3::X).is_none());
         assert!(ray_to_world_pos(Vec3::new(0.0, 1.0, 0.0), Vec3::Y).is_none());
-        assert!(
-            ray_to_world_pos(Vec3::new(f32::NAN, 1.0, 0.0), Vec3::NEG_Y).is_none()
-        );
+        assert!(ray_to_world_pos(Vec3::new(f32::NAN, 1.0, 0.0), Vec3::NEG_Y).is_none());
         assert!(
             ray_to_world_pos(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, f32::INFINITY, 0.0))
                 .is_none()
@@ -484,7 +478,12 @@ mod tests {
         app.init_resource::<SeenCommands>();
         app.add_systems(
             Update,
-            (handle_tool_shortcuts, handle_mouse_actions, capture_commands).chain(),
+            (
+                handle_tool_shortcuts,
+                handle_mouse_actions,
+                capture_commands,
+            )
+                .chain(),
         );
 
         {
@@ -506,7 +505,9 @@ mod tests {
     fn two_click_build_emits_one_command_and_receives_its_result_via_app_update() {
         let mut app = App::new();
         app.add_plugins((TimePlugin, SimulationPlugin));
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            20,
+        )));
         app.init_resource::<RoadToolState>();
         app.init_resource::<ButtonInput<KeyCode>>();
         app.init_resource::<ButtonInput<MouseButton>>();
@@ -524,9 +525,7 @@ mod tests {
                 .chain(),
         );
 
-        app.world_mut()
-            .resource_mut::<RoadToolState>()
-            .cursor = Some(WorldPos::new(0, 0, 0));
+        app.world_mut().resource_mut::<RoadToolState>().cursor = Some(WorldPos::new(0, 0, 0));
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Left);
@@ -537,9 +536,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .clear();
-        app.world_mut()
-            .resource_mut::<RoadToolState>()
-            .cursor = Some(WorldPos::new(8_000, 0, 0));
+        app.world_mut().resource_mut::<RoadToolState>().cursor = Some(WorldPos::new(8_000, 0, 0));
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Left);
@@ -587,14 +584,16 @@ mod tests {
 
     #[test]
     fn cancel_helper_clears_preview_and_start_without_switching_mode() {
-        let mut state = RoadToolState::default();
-        state.mode = RoadToolMode::Remove;
-        state.start = Some(WorldPos::new(1, 0, 2));
-        state.preview = Some(super::PreviewCache {
-            cursor: WorldPos::new(3, 0, 4),
-            revision: 1,
-            valid: true,
-        });
+        let mut state = RoadToolState {
+            mode: RoadToolMode::Remove,
+            start: Some(WorldPos::new(1, 0, 2)),
+            preview: Some(super::PreviewCache {
+                cursor: WorldPos::new(3, 0, 4),
+                revision: 1,
+                valid: true,
+            }),
+            ..default()
+        };
         cancel_in_progress_action(&mut state);
         assert_eq!(state.mode, RoadToolMode::Remove);
         assert!(state.start.is_none());
