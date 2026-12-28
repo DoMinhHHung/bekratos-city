@@ -1,10 +1,44 @@
-//! Heads-up display: city status, time controls, and high-level feedback.
-//! HUD widgets present state and dispatch user intent through explicit interfaces.
+//! Minimal road-tool HUD for current mode, cursor position, and correlated command feedback.
 
-use bevy::prelude::{App, Plugin};
+use bevy::prelude::*;
+
+use super::tools::RoadToolState;
+
+#[derive(Component)]
+struct RoadHud;
 
 pub(super) struct HudPlugin;
 
 impl Plugin for HudPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, spawn_road_hud)
+            .add_systems(Update, update_road_hud);
+    }
+}
+
+fn spawn_road_hud(mut commands: Commands, state: Res<RoadToolState>) {
+    commands.spawn((
+        Text::new(state.hud_text()),
+        TextFont {
+            font_size: FontSize::Px(14.0),
+            ..default()
+        },
+        TextColor(Color::srgb(0.92, 0.94, 0.96)),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(12.0),
+            top: Val::Px(12.0),
+            padding: UiRect::all(Val::Px(10.0)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.035, 0.045, 0.055, 0.88)),
+        RoadHud,
+    ));
+}
+
+fn update_road_hud(state: Res<RoadToolState>, mut labels: Query<&mut Text, With<RoadHud>>) {
+    let content = state.hud_text();
+    for mut label in &mut labels {
+        label.0.clone_from(&content);
+    }
 }
