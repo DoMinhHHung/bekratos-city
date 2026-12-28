@@ -148,7 +148,9 @@ fn sync_road_meshes(
             if entity_matches {
                 commands.entity(entity).insert(transform);
             } else {
-                commands.entity(entity).insert((transform, NodeVisual(node.id())));
+                commands
+                    .entity(entity)
+                    .insert((transform, NodeVisual(node.id())));
             }
         } else {
             let entity = commands
