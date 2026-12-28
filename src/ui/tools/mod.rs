@@ -506,7 +506,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((TimePlugin, SimulationPlugin));
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-            20,
+            100,
         )));
         app.init_resource::<RoadToolState>();
         app.init_resource::<ButtonInput<KeyCode>>();
