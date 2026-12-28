@@ -24,13 +24,13 @@ listed road interactions.
 ## 2. World and rendering units
 
 - One Bevy world unit equals one metre.
-- `WorldPos.x` in millimetres maps to Bevy world (X), and `WorldPos.z) maps to Bevy world (Z).
-- M1a positions are planar: `WorldPos.y == 0`; the rendered road plane is Bevy (Y=0).
-- Presentation converts millimetres to metres using (m = mm / 1000). Floating point is used only
+- `WorldPos.x` in millimetres maps to Bevy world `X`, and `WorldPos.z` maps to Bevy world `Z`.
+- M1a positions are planar: `WorldPos.y == 0`; the rendered road plane is Bevy `Y = 0`.
+- Presentation converts millimetres to metres using `metres = millimetres / 1,000`. Floating point is used only
   for transforms and render geometry, never to alter simulation coordinates or topology.
-- The temporary ground is a flat (4{,}000,m 	imes 4{,}000,m) plane centered at the origin.
+- The temporary ground is a flat `4,000 m × 4,000 m` plane centered at the origin.
   It has no simulation component, bounds, or terrain data.
-- Road width is a Presentation constant of (4,m). It does not change `RoadNetwork` or road type.
+- Road width is a Presentation constant of `4 m`. It does not change `RoadNetwork` or road type.
 - Road mesh surfaces are raised slightly above the ground plane to avoid z-fighting. Node discs are
   centered on the same plane with a small positive vertical offset.
 
@@ -84,7 +84,7 @@ Build mode uses two left clicks. The first records the start `WorldPos`; the sec
 tool uses `RoadTypeId::new(1)`, matching the existing M1a command contract.
 
 Remove mode uses one left click. It selects the closest finite road segment whose centreline is no
-more than (4,m) from the cursor point, then submits one `RoadCommand::RemoveSegment`. If two
+more than `4 m` from the cursor point, then submits one `RoadCommand::RemoveSegment`. If two
 segments are equally close, the smaller `SegmentId` wins. A click with no eligible segment sends
 no command.
 
@@ -95,11 +95,11 @@ A UI-owned resource allocates monotonically increasing `RoadCommandId` values. T
 
 There is one conversion function from a world ray to the ground-plane `WorldPos`:
 1. Reject non-finite ray origin/direction values.
-2. Reject a parallel ray ((direction.y = 0)).
-3. Reject an upward ray ((direction.y > 0)); the ray must travel down toward the plane.
-4. Intersect with Bevy world (Y=0), requiring a finite, non-negative ray parameter.
-5. Round (X) and (Z) to the nearest millimetre (Rust's `round`, ties away from zero), set
-   `y = 0), and return `WorldPos`.
+2. Reject a parallel ray (`direction.y == 0`).
+3. Reject an upward ray (`direction.y > 0`); the ray must travel down toward the plane.
+4. Intersect with Bevy world `Y = 0`, requiring a finite, non-negative ray parameter.
+5. Round `X` and `Z` to the nearest millimetre (Rust's `round`, ties away from zero), set
+   `y = 0`, and return `WorldPos`.
 
 If any step fails, there is no cursor world coordinate and no command can be emitted.
 
@@ -141,7 +141,7 @@ Headless tests must cover:
 ### Road Tool
 - Ray conversion handles positive and negative coordinates and millimetre rounding.
 - Parallel, upward, non-finite, and behind-origin intersections are rejected.
-- Remove selection chooses the nearest segment within (4,m), with ties resolved by smaller
+- Remove selection chooses the nearest segment within `4 m`, with ties resolved by smaller
   `SegmentId`.
 - Cancelling an incomplete build sends no command.
 - One completed action sends exactly one command and observes exactly one matching result through
