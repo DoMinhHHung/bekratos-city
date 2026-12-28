@@ -102,7 +102,8 @@ tests, and relevant platform checks before requesting review. Keep authoritative
 ## Milestone status
 
 - **M0 — Foundation:** Done.
-- **M1a — Road Simulation (Headless):** In Progress.
+- **M1a — Road Simulation (Headless):** Done.
+- **M1b — Road Presentation + Tool:** In Progress.
 
 The authoritative milestone scope and acceptance criteria live in [Milestones](docs/MILESTONES.md).
 

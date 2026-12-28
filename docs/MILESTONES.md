@@ -33,13 +33,14 @@ Acceptance evidence:
 
 **Status: In Progress**
 
-Milestone 1 is split into two strictly ordered delivery stages. **M1a must be implemented, tested, and accepted in full before M1b work starts.** M1b is blocked until M1a is Done.
+Milestone 1 is delivered in two ordered stages. M1a is complete and accepted; M1b is now in progress.
 
 ### M1a — Road Simulation (Headless)
 
-**Status: In Progress**
+**Status: Done**
 
-Implement the authoritative, deterministic road network and its editing commands entirely in `bekratos-sim`. This stage has no rendering, camera, mouse tool, or window dependency.
+Implement the authoritative, deterministic road network and its editing commands entirely in
+`bekratos-sim`. This stage has no rendering, camera, mouse tool, or window dependency.
 
 Scope:
 - Build and remove straight road segments deterministically.
@@ -58,31 +59,45 @@ Acceptance criteria:
 - Removing a segment removes any endpoint node that becomes isolated, while nodes still used by other segments remain.
 - Tests run headlessly and do not require Bevy rendering, windowing, or presentation plugins.
 
+Completion evidence:
+- The repository owner accepted M1a and merged [PR #7](https://github.com/DoMinhHHung/bekratos-city/pull/7).
+- The merge commit on `main` is `fb0fd4c531fec9ef77662e0bf572e54ea1031965`.
+- GitHub Actions [run #88](https://github.com/DoMinhHHung/bekratos-city/actions/runs/52240070687) on that exact commit completed **7/7 jobs successfully**: Format and Clippy, Workspace tests, WebAssembly build, Windows check, macOS check, MSRV check (1.97.1), and Dependency security audit. macOS is confirmed passing on the merged revision.
+
 The canonical design and implementation contract is [Road System — M1a](design/road-system-m1a.md).
 
 ### M1b — Road Presentation + Tool
 
-**Status: Blocked — depends on M1a acceptance**
+**Status: In Progress**
 
-This stage may start only after M1a is Done and its acceptance criteria have passed.
+Project the accepted M1a road state into simple render meshes and provide a basic player camera and
+road editing tool. M1b is a game-crate Presentation/UI feature; it does not change
+`bekratos-sim` APIs or behavior.
 
 Scope:
-- Player camera controls.
-- A temporary ground/terrain surface for visual orientation.
-- Simple road meshes generated as a read-only projection of simulation state.
-- A Road Tool that translates mouse input to `WorldPos` and then submits a `RoadCommand` to the simulation.
+- An RTS-style camera rig with keyboard panning, yaw rotation, and mouse-wheel zoom.
+- A flat, presentation-only 4 km × 4 km ground surface centered at the world origin.
+- Simple road-segment and road-node meshes projected from the current read-only `RoadNetwork`.
+- A Road Tool for two-click straight-road construction and click-to-remove interaction.
+- A small HUD with tool mode, cursor coordinates, and command-correlated results.
 
 Constraints:
-- The tool must not directly mutate `RoadNetwork`.
-- Presentation reads simulation state and committed outcomes; it does not own road topology.
-- No M1b feature may be used as a substitute for missing M1a headless behavior.
+- UI and Presentation may read `RoadNetwork`; neither may obtain `ResMut<RoadNetwork>`.
+- UI submits `RoadCommand` messages only. The simulation remains the only owner of topology mutation.
+- Meshes and visual entities must be reconstructible from the current network state; do not rely only on `RoadOutcome`.
+- Use the simulation's existing Plan → Apply and command-result contracts. Do not add a simulation API for presentation convenience.
+- Roads remain straight and planar. No curves, elevation, terrain simulation, zoning, buildings, traffic, or persistence work is included.
 
 Acceptance criteria:
-- Camera input works without changing simulation state.
-- The temporary ground is presentation-only.
-- Road meshes can be rebuilt from authoritative road state.
-- The Road Tool performs only input-to-command translation and displays committed outcomes.
-- Invalid tool requests leave simulation state unchanged through the M1a Plan → Apply contract.
+- Camera controls use real elapsed time and do not mutate `RoadNetwork` or `SimulationClock`.
+- Ground, road meshes, and node visuals are presentation-only.
+- Road entities reconcile by stable `SegmentId`/`NodeId` identity after build, split, remove, and rejected commands.
+- A clean visual projection rebuilt from state produces the same segment and node entity sets.
+- The Road Tool converts a valid downward ray to the (y=0) plane in integer millimetres; invalid rays or unfocused/out-of-window input never submit commands.
+- Preview validation uses read-only `RoadNetwork::plan`, is recalculated only when the cursor's millimetre coordinate or network revision changes, and does not display inferred snap output.
+- One completed user action emits one command and its HUD feedback is correlated by `RoadCommandId`.
+
+The M1b implementation contract is [Road Presentation + Tool — M1b](design/road-presentation-m1b.md).
 
 ## Milestone 2 — Zoning and Buildings
 
