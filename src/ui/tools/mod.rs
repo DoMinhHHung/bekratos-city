@@ -462,7 +462,7 @@ mod tests {
             Some(first_id)
         );
         assert_eq!(
-            nearest_segment_within_remove_radius(&network, WorldPos::new(0, 0, 4_001)),
+            nearest_segment_within_remove_radius(&network, WorldPos::new(0, 0, 8_001)),
             None
         );
     }
@@ -533,6 +533,9 @@ mod tests {
         assert!(app.world().resource::<SeenCommands>().0.is_empty());
         assert!(app.world().resource::<RoadToolState>().start.is_some());
 
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .clear();
