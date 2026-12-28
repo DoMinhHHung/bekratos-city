@@ -44,9 +44,11 @@ then builds render-facing entities, meshes, materials, animations, and transient
 Presentation is a projection of authoritative data. A visual entity may be rebuilt or discarded
 without changing the simulated city.
 
-For roads, Presentation may read `RoadNetwork` and successful `RoadOutcome` payloads carried by
-`RoadCommandResult` to build or update road meshes. `RoadOutcome` is not a message by itself.
-Presentation must not create, split, delete, or otherwise mutate road topology.
+For roads, Presentation reads the current `RoadNetwork` and projects it into render entities. It
+reconciles the complete state by stable `SegmentId` and `NodeId` identity whenever the network
+revision changes. It must be possible to rebuild the same visual state from an empty presentation
+world; `RoadOutcome` is not an authoritative source for mesh synchronization. Presentation must
+not create, split, delete, or otherwise mutate road topology.
 
 ### UI
 
@@ -54,10 +56,11 @@ The `src/ui` directory owns HUD elements, editing tools, and information panels.
 player input into explicit intents or typed simulation commands and displays published state and
 outcomes. It must not directly mutate authoritative simulation data.
 
-For road editing, the UI/Road Tool translates mouse input into a `WorldPos` and submits a
-`RoadCommand` with a caller-assigned `RoadCommandId`. The caller matches its response by
-`RoadCommandResult.command_id`, never by FIFO position or message order. It does not own road
-topology, validation, or state mutation.
+For road editing, the UI/Road Tool reads `RoadNetwork` to preview a proposed action through
+`RoadNetwork::plan`, translates mouse input into a `WorldPos`, and submits a `RoadCommand` with a
+caller-assigned `RoadCommandId`. The caller matches its response by `RoadCommandResult.command_id`,
+never by FIFO position or message order. UI systems must not request `ResMut<RoadNetwork>`; they do
+not own road topology, validation, or state mutation.
 
 ### Data assets
 
@@ -86,9 +89,10 @@ The road system follows the same strict boundary as every other authoritative si
 5. **Presentation reads outcomes and state.** Presentation reads committed `RoadCommandResult`
    messages and read-only road state to project meshes. `RoadOutcome` is only the success payload,
    not a separate message. Presentation does not decide whether an edit is valid.
-6. **Headless behavior is complete behavior.** Road construction, removal, node snapping, and
-   validation are exercised in PR2; segment splitting and crossing resolution are added in PR3.
-   All of this behavior must work in simulation tests without a window or renderer.
+6. **Headless behavior is complete behavior.** M1a's road construction, removal, node snapping,
+   segment splitting, crossing resolution, and validation are complete in `bekratos-sim` and are
+   covered by simulation tests without a window or renderer. M1b adds only the read-only visual
+   projection and UI command adapter documented in [Road Presentation + Tool — M1b](design/road-presentation-m1b.md).
 
 The road command boundary is independent of simulation advancement. The simulation-owned
 `SimulationRunning` resource gates `SimulationSet::Advance` and the clock-update system;
