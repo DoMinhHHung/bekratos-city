@@ -401,8 +401,8 @@ mod tests {
 
     use bevy::app::FixedUpdate;
     use bevy::input::mouse::MouseButton;
-    use bevy::prelude::*;
     use bevy::picking::hover::Hovered;
+    use bevy::prelude::*;
     use bevy::time::{TimePlugin, TimeUpdateStrategy};
 
     use crate::simulation::{

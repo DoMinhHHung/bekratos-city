@@ -120,7 +120,10 @@ fn update_camera_rig(
 }
 
 fn scroll_lines(unit: MouseScrollUnit, amount: f32) -> f32 {
-    match unit { MouseScrollUnit::Line => amount, MouseScrollUnit::Pixel => amount / SCROLL_PIXELS_PER_LINE }
+    match unit {
+        MouseScrollUnit::Line => amount,
+        MouseScrollUnit::Pixel => amount / SCROLL_PIXELS_PER_LINE,
+    }
 }
 
 fn axis_value(positive: bool, negative: bool) -> f32 {
