@@ -1,6 +1,7 @@
 //! Player camera rig and presentation-only ground.
 
-use bevy::input::mouse::MouseWheel;
+use bevy::input::InputSystems;
+use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use bevy::time::{Real, Time};
 
@@ -10,6 +11,7 @@ const CAMERA_ROTATE_SPEED: f32 = 1.2;
 const CAMERA_ZOOM_SPEED: f32 = 24.0;
 const CAMERA_MIN_DISTANCE: f32 = 20.0;
 const CAMERA_MAX_DISTANCE: f32 = 1_200.0;
+const SCROLL_PIXELS_PER_LINE: f32 = 100.0;
 const CAMERA_PITCH_RADIANS: f32 = 0.959_931_1;
 
 #[derive(Resource, Debug, Clone, Copy)]
@@ -38,7 +40,7 @@ impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CameraRig>()
             .add_systems(Startup, spawn_camera_and_ground)
-            .add_systems(Update, update_camera_rig);
+            .add_systems(PreUpdate, update_camera_rig.after(InputSystems));
     }
 }
 
@@ -106,7 +108,7 @@ fn update_camera_rig(
 
     let scroll_delta = wheel_events
         .read()
-        .map(|event| event.y)
+        .map(|event| scroll_lines(event.unit, event.y))
         .filter(|value| value.is_finite())
         .sum::<f32>();
     rig.zoom_distance = clamp_zoom_distance(rig.zoom_distance, scroll_delta);
@@ -115,6 +117,10 @@ fn update_camera_rig(
     for mut camera_transform in &mut cameras {
         *camera_transform = transform;
     }
+}
+
+fn scroll_lines(unit: MouseScrollUnit, amount: f32) -> f32 {
+    match unit { MouseScrollUnit::Line => amount, MouseScrollUnit::Pixel => amount / SCROLL_PIXELS_PER_LINE }
 }
 
 fn axis_value(positive: bool, negative: bool) -> f32 {
@@ -166,7 +172,7 @@ fn camera_transform(rig: &CameraRig) -> Transform {
 
 #[cfg(test)]
 mod tests {
-    use bevy::input::mouse::MouseWheel;
+    use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
     use bevy::prelude::*;
     use bevy::time::{Real, Time};
 
@@ -174,7 +180,7 @@ mod tests {
 
     use super::{
         CAMERA_MAX_DISTANCE, CAMERA_MIN_DISTANCE, CameraRig, MainCamera, clamp_zoom_distance,
-        move_target, update_camera_rig,
+        move_target, scroll_lines, update_camera_rig,
     };
 
     #[test]
@@ -207,6 +213,12 @@ mod tests {
             clamp_zoom_distance(CAMERA_MAX_DISTANCE - 1.0, -10.0),
             CAMERA_MAX_DISTANCE
         );
+    }
+
+    #[test]
+    fn pixel_scrolling_is_scaled_to_wheel_notches() {
+        assert_eq!(scroll_lines(MouseScrollUnit::Line, 1.0), 1.0);
+        assert_eq!(scroll_lines(MouseScrollUnit::Pixel, 100.0), 1.0);
     }
 
     #[test]

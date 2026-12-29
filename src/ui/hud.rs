@@ -1,11 +1,12 @@
 //! Minimal road-tool HUD for current mode, cursor position, and correlated command feedback.
 
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
 use super::tools::RoadToolState;
 
 #[derive(Component)]
-struct RoadHud;
+pub(super) struct RoadHud;
 
 pub(super) struct HudPlugin;
 
@@ -33,12 +34,15 @@ fn spawn_road_hud(mut commands: Commands, state: Res<RoadToolState>) {
         },
         BackgroundColor(Color::srgba(0.035, 0.045, 0.055, 0.88)),
         RoadHud,
+        Hovered::default(),
     ));
 }
 
 fn update_road_hud(state: Res<RoadToolState>, mut labels: Query<&mut Text, With<RoadHud>>) {
     let content = state.hud_text();
     for mut label in &mut labels {
-        label.0.clone_from(&content);
+        if label.0 != content {
+            label.0.clone_from(&content);
+        }
     }
 }

@@ -9,7 +9,7 @@ use crate::simulation::road::{NodeId, RoadNetwork, SegmentId, WorldPos};
 const ROAD_WIDTH_METRES: f32 = 4.0;
 const ROAD_SURFACE_HEIGHT_METRES: f32 = 0.03;
 const NODE_SURFACE_HEIGHT_METRES: f32 = 0.045;
-const NODE_RADIUS_METRES: f32 = 1.8;
+const NODE_RADIUS_METRES: f32 = ROAD_WIDTH_METRES / 2.0;
 
 #[derive(Resource, Default)]
 struct RoadMeshIndex {
