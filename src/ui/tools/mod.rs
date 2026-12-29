@@ -560,7 +560,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn hovering_hud_clears_cursor_and_preview() {
         let mut app = App::new();
         app.init_resource::<RoadToolState>();
