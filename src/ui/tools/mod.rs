@@ -1,6 +1,7 @@
 //! Road Tool: converts focused-window input into correlated simulation commands.
 
 use bevy::input::mouse::MouseButton;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
@@ -10,7 +11,7 @@ use crate::simulation::road::{
 };
 
 const ROAD_TYPE_ID: u32 = 1;
-const REMOVE_RADIUS_MM: f64 = 4_000.0;
+const REMOVE_RADIUS_MM: i128 = 4_000;
 const PREVIEW_HEIGHT_METRES: f32 = 0.08;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,8 +116,14 @@ impl Plugin for ToolsPlugin {
 fn update_cursor_from_camera(
     mut state: ResMut<RoadToolState>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    cameras: Query<(&Camera, &Transform), With<Camera3d>>,
+    hovered_ui: Query<&Hovered, With<Node>>,
 ) {
+    if is_pointer_over_ui(&hovered_ui) {
+        state.cursor = None;
+        state.preview = None;
+        return;
+    }
     let Ok(window) = windows.single() else {
         state.cursor = None;
         state.preview = None;
@@ -138,8 +145,9 @@ fn update_cursor_from_camera(
         return;
     };
 
+    let camera_transform = GlobalTransform::from(*camera_transform);
     state.cursor = camera
-        .viewport_to_world(camera_transform, cursor_position)
+        .viewport_to_world(&camera_transform, cursor_position)
         .ok()
         .and_then(|ray| ray_to_world_pos(ray.origin, ray.direction.as_vec3()));
 }
@@ -163,13 +171,14 @@ fn handle_mouse_actions(
     network: Res<RoadNetwork>,
     mut state: ResMut<RoadToolState>,
     mut commands: MessageWriter<RoadCommand>,
+    hovered_ui: Query<&Hovered, With<Node>>,
 ) {
     if buttons.just_pressed(MouseButton::Right) {
         cancel_in_progress_action(&mut state);
         return;
     }
 
-    if !buttons.just_pressed(MouseButton::Left) {
+    if is_pointer_over_ui(&hovered_ui) || !buttons.just_pressed(MouseButton::Left) {
         return;
     }
     let Some(cursor) = state.cursor else {
@@ -206,6 +215,10 @@ fn handle_mouse_actions(
             }
         }
     }
+}
+
+fn is_pointer_over_ui(hovered_ui: &Query<&Hovered, With<Node>>) -> bool {
+    hovered_ui.iter().any(|hovered| hovered.get())
 }
 
 fn cancel_in_progress_action(state: &mut RoadToolState) {
@@ -319,7 +332,7 @@ fn nearest_segment_within_remove_radius(
             let start = network.node(segment.start_node())?.position();
             let end = network.node(segment.end_node())?.position();
             let distance_squared = point_to_segment_distance_squared_mm(cursor, start, end)?;
-            if distance_squared <= REMOVE_RADIUS_MM * REMOVE_RADIUS_MM {
+            if within_remove_radius(cursor, start, end) {
                 Some((distance_squared, segment.id()))
             } else {
                 None
@@ -331,6 +344,18 @@ fn nearest_segment_within_remove_radius(
                 .then_with(|| left_id.cmp(right_id))
         })
         .map(|(_, segment_id)| segment_id)
+}
+
+fn within_remove_radius(point: WorldPos, start: WorldPos, end: WorldPos) -> bool {
+    let delta = |a: WorldPos, b: WorldPos| (i128::from(a.x)-i128::from(b.x), i128::from(a.z)-i128::from(b.z));
+    let (dx,dz)=delta(end,start); let (px,pz)=delta(point,start);
+    let length_squared=dx*dx+dz*dz;
+    let projection=px.saturating_mul(dx).saturating_add(pz.saturating_mul(dz));
+    let radius_squared=REMOVE_RADIUS_MM*REMOVE_RADIUS_MM;
+    let near=|(x,z):(i128,i128)| x.saturating_mul(x).saturating_add(z.saturating_mul(z))<=radius_squared;
+    if projection<=0 { near((px,pz)) }
+    else if projection>=length_squared { near(delta(point,end)) }
+    else { let cross=dx.saturating_mul(pz).saturating_sub(dz.saturating_mul(px)); cross.saturating_mul(cross)<=radius_squared.saturating_mul(length_squared) }
 }
 
 fn point_to_segment_distance_squared_mm(
@@ -377,6 +402,7 @@ mod tests {
     use bevy::app::FixedUpdate;
     use bevy::input::mouse::MouseButton;
     use bevy::prelude::*;
+    use bevy::picking::hover::Hovered;
     use bevy::time::{TimePlugin, TimeUpdateStrategy};
 
     use crate::simulation::{
@@ -390,7 +416,7 @@ mod tests {
     use super::{
         RoadToolMode, RoadToolState, cancel_in_progress_action, handle_mouse_actions,
         handle_tool_shortcuts, nearest_segment_within_remove_radius, ray_to_world_pos,
-        read_road_command_results,
+        read_road_command_results, within_remove_radius,
     };
 
     #[derive(Resource, Default)]
@@ -499,6 +525,23 @@ mod tests {
 
         assert!(app.world().resource::<RoadToolState>().start.is_none());
         assert!(app.world().resource::<SeenCommands>().0.is_empty());
+    }
+
+    #[test]
+    fn clicking_over_hud_does_not_start_or_submit_a_road_command() {
+        let mut app=App::new(); app.insert_resource(RoadNetwork::default()); app.init_resource::<RoadToolState>(); app.init_resource::<ButtonInput<MouseButton>>(); app.add_message::<RoadCommand>(); app.init_resource::<SeenCommands>();
+        app.world_mut().spawn((Node::default(),Hovered(true)));
+        app.world_mut().resource_mut::<RoadToolState>().cursor=Some(WorldPos::new(0,0,0));
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        app.add_systems(Update,(handle_mouse_actions,capture_commands).chain()); app.update();
+        assert!(app.world().resource::<RoadToolState>().start.is_none()); assert!(app.world().resource::<SeenCommands>().0.is_empty());
+    }
+
+    #[test]
+    fn remove_radius_is_inclusive_on_a_sloped_segment() {
+        let start=WorldPos::new(-6_400,0,-200); let end=WorldPos::new(357_600,0,-273_200);
+        assert!(within_remove_radius(WorldPos::new(0,0,0),start,end));
+        assert!(!within_remove_radius(WorldPos::new(0,0,1),start,end));
     }
 
     #[test]

@@ -94,7 +94,7 @@ Acceptance criteria:
 - Road entities reconcile by stable `SegmentId`/`NodeId` identity after build, split, remove, and rejected commands.
 - A clean visual projection rebuilt from state produces the same segment and node entity sets.
 - The Road Tool converts a valid downward ray to the (y=0) plane in integer millimetres; invalid rays or unfocused/out-of-window input never submit commands.
-- Preview validation uses read-only `RoadNetwork::plan`, is recalculated only when the cursor's millimetre coordinate or network revision changes, and does not display inferred snap output.
+- Preview validation uses read-only `RoadNetwork::plan`, is recalculated when the cursor's millimetre coordinate or network revision changes, or when an action starts/cancels and invalidates the cached start-point-dependent preview; it does not display inferred snap output.
 - One completed user action emits one command and its HUD feedback is correlated by `RoadCommandId`.
 
 The M1b implementation contract is [Road Presentation + Tool — M1b](design/road-presentation-m1b.md).

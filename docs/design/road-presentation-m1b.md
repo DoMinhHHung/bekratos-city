@@ -116,7 +116,7 @@ Cache the preview result by the pair:
 - Current cursor coordinate quantized to integer millimetres.
 - Current `RoadNetwork::revision()`.
 
-Call `plan` again only when either key changes. The HUD shows the actual cursor `WorldPos`; it does
+Call `plan` again only when either key changes, or after starting or cancelling an action (which invalidates the cached preview because the start point changes). The HUD shows the actual cursor `WorldPos`; it does
 not display an inferred snapped endpoint because M1a does not expose that presentation detail.
 
 The small HUD shows the selected tool mode and the latest command result associated with its
@@ -149,3 +149,15 @@ Headless tests must cover:
 
 All tests run without a window or renderer. Manual visual verification is recorded separately and
 must not be claimed unless performed on a running `cargo run -p bekratos-city` application.
+
+
+### 5.2 Known limitation: remove after a queued split
+
+The UI resolves a remove click to a `SegmentId` against the current read-only network, then sends
+that ID through the existing M1a command contract. If a build that splits that segment is queued
+before the remove command in the same 100 ms fixed-tick window, M1a preserves the original ID on
+one split piece. The later remove therefore removes the piece retaining that ID, which may not be
+the piece nearest the original click location. The current command contract carries no geometric
+selection point or expected segment revision, so M1b cannot safely disambiguate this case without
+changing the simulation API. This is a known limitation; fixing it is deferred to a separately
+scoped simulation-contract change. M1b does not attempt to work around it by predicting topology.
