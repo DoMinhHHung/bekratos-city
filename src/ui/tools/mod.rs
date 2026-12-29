@@ -416,7 +416,7 @@ mod tests {
     use super::{
         RoadToolMode, RoadToolState, cancel_in_progress_action, handle_mouse_actions,
         handle_tool_shortcuts, nearest_segment_within_remove_radius, ray_to_world_pos,
-        read_road_command_results, within_remove_radius,
+        read_road_command_results, update_cursor_from_camera, within_remove_radius,
     };
 
     #[derive(Resource, Default)]
@@ -535,6 +535,28 @@ mod tests {
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
         app.add_systems(Update,(handle_mouse_actions,capture_commands).chain()); app.update();
         assert!(app.world().resource::<RoadToolState>().start.is_none()); assert!(app.world().resource::<SeenCommands>().0.is_empty());
+    }
+
+    #[test]
+    fn hovering_hud_clears_cursor_and_preview() {
+        let mut app = App::new();
+        app.init_resource::<RoadToolState>();
+        app.world_mut().spawn((Node::default(), Hovered(true)));
+        {
+            let mut state = app.world_mut().resource_mut::<RoadToolState>();
+            state.cursor = Some(WorldPos::new(1_000, 0, 2_000));
+            state.start = Some(WorldPos::new(0, 0, 0));
+            state.preview = Some(super::PreviewCache {
+                cursor: WorldPos::new(1_000, 0, 2_000),
+                revision: 0,
+                valid: true,
+            });
+        }
+        app.add_systems(Update, update_cursor_from_camera);
+        app.update();
+        let state = app.world().resource::<RoadToolState>();
+        assert!(state.cursor.is_none());
+        assert!(state.preview.is_none());
     }
 
     #[test]

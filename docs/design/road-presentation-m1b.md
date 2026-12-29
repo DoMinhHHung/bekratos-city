@@ -106,6 +106,18 @@ If any step fails, there is no cursor world coordinate and no command can be emi
 Mouse commands are accepted only while the primary window is focused and the cursor is inside its
 client area. Losing focus or moving the cursor outside the window prevents command submission.
 
+
+### 5.2 Known limitation: remove after a queued split
+
+The UI resolves a remove click to a `SegmentId` against the current read-only network, then sends
+that ID through the existing M1a command contract. If a build that splits that segment is queued
+before the remove command in the same 100 ms fixed-tick window, M1a preserves the original ID on
+one split piece. The later remove therefore removes the piece retaining that ID, which may not be
+the piece nearest the original click location. The current command contract carries no geometric
+selection point or expected segment revision, so M1b cannot safely disambiguate this case without
+changing the simulation API. This is a known limitation; fixing it is deferred to a separately
+scoped simulation-contract change. M1b does not attempt to work around it by predicting topology.
+
 ## 6. Preview and HUD
 
 When Build mode has a start point, draw a gizmo line from that point to the current cursor point.
@@ -149,15 +161,3 @@ Headless tests must cover:
 
 All tests run without a window or renderer. Manual visual verification is recorded separately and
 must not be claimed unless performed on a running `cargo run -p bekratos-city` application.
-
-
-### 5.2 Known limitation: remove after a queued split
-
-The UI resolves a remove click to a `SegmentId` against the current read-only network, then sends
-that ID through the existing M1a command contract. If a build that splits that segment is queued
-before the remove command in the same 100 ms fixed-tick window, M1a preserves the original ID on
-one split piece. The later remove therefore removes the piece retaining that ID, which may not be
-the piece nearest the original click location. The current command contract carries no geometric
-selection point or expected segment revision, so M1b cannot safely disambiguate this case without
-changing the simulation API. This is a known limitation; fixing it is deferred to a separately
-scoped simulation-contract change. M1b does not attempt to work around it by predicting topology.
