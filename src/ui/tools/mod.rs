@@ -585,16 +585,8 @@ mod tests {
     fn remove_radius_is_inclusive_on_a_sloped_segment() {
         let start = WorldPos::new(-6_400, 0, -200);
         let end = WorldPos::new(357_600, 0, -273_200);
-        assert!(within_remove_radius(
-            WorldPos::new(0, 0, 0),
-            start,
-            end
-        ));
-        assert!(!within_remove_radius(
-            WorldPos::new(0, 0, 1),
-            start,
-            end
-        ));
+        assert!(within_remove_radius(WorldPos::new(0, 0, 0), start, end));
+        assert!(!within_remove_radius(WorldPos::new(0, 0, 1), start, end));
     }
 
     #[test]
