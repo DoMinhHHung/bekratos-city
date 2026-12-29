@@ -347,15 +347,28 @@ fn nearest_segment_within_remove_radius(
 }
 
 fn within_remove_radius(point: WorldPos, start: WorldPos, end: WorldPos) -> bool {
-    let delta = |a: WorldPos, b: WorldPos| (i128::from(a.x)-i128::from(b.x), i128::from(a.z)-i128::from(b.z));
-    let (dx,dz)=delta(end,start); let (px,pz)=delta(point,start);
-    let length_squared=dx*dx+dz*dz;
-    let projection=px.saturating_mul(dx).saturating_add(pz.saturating_mul(dz));
-    let radius_squared=REMOVE_RADIUS_MM*REMOVE_RADIUS_MM;
-    let near=|(x,z):(i128,i128)| x.saturating_mul(x).saturating_add(z.saturating_mul(z))<=radius_squared;
-    if projection<=0 { near((px,pz)) }
-    else if projection>=length_squared { near(delta(point,end)) }
-    else { let cross=dx.saturating_mul(pz).saturating_sub(dz.saturating_mul(px)); cross.saturating_mul(cross)<=radius_squared.saturating_mul(length_squared) }
+    let delta = |a: WorldPos, b: WorldPos| {
+        (
+            i128::from(a.x) - i128::from(b.x),
+            i128::from(a.z) - i128::from(b.z),
+        )
+    };
+    let (dx, dz) = delta(end, start);
+    let (px, pz) = delta(point, start);
+    let length_squared = dx * dx + dz * dz;
+    let projection = px.saturating_mul(dx).saturating_add(pz.saturating_mul(dz));
+    let radius_squared = REMOVE_RADIUS_MM * REMOVE_RADIUS_MM;
+    let near = |(x, z): (i128, i128)| {
+        x.saturating_mul(x).saturating_add(z.saturating_mul(z)) <= radius_squared
+    };
+    if projection <= 0 {
+        near((px, pz))
+    } else if projection >= length_squared {
+        near(delta(point, end))
+    } else {
+        let cross = dx.saturating_mul(pz).saturating_sub(dz.saturating_mul(px));
+        cross.saturating_mul(cross) <= radius_squared.saturating_mul(length_squared)
+    }
 }
 
 fn point_to_segment_distance_squared_mm(
@@ -529,14 +542,24 @@ mod tests {
 
     #[test]
     fn clicking_over_hud_does_not_start_or_submit_a_road_command() {
-        let mut app=App::new(); app.insert_resource(RoadNetwork::default()); app.init_resource::<RoadToolState>(); app.init_resource::<ButtonInput<MouseButton>>(); app.add_message::<RoadCommand>(); app.init_resource::<SeenCommands>();
-        app.world_mut().spawn((Node::default(),Hovered(true)));
-        app.world_mut().resource_mut::<RoadToolState>().cursor=Some(WorldPos::new(0,0,0));
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
-        app.add_systems(Update,(handle_mouse_actions,capture_commands).chain()); app.update();
-        assert!(app.world().resource::<RoadToolState>().start.is_none()); assert!(app.world().resource::<SeenCommands>().0.is_empty());
+        let mut app = App::new();
+        app.insert_resource(RoadNetwork::default());
+        app.init_resource::<RoadToolState>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.add_message::<RoadCommand>();
+        app.init_resource::<SeenCommands>();
+        app.world_mut().spawn((Node::default(), Hovered(true)));
+        app.world_mut().resource_mut::<RoadToolState>().cursor = Some(WorldPos::new(0, 0, 0));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.add_systems(Update, (handle_mouse_actions, capture_commands).chain());
+        app.update();
+        assert!(app.world().resource::<RoadToolState>().start.is_none());
+        assert!(app.world().resource::<SeenCommands>().0.is_empty());
     }
 
+    #[test]
     #[test]
     fn hovering_hud_clears_cursor_and_preview() {
         let mut app = App::new();
@@ -561,9 +584,18 @@ mod tests {
 
     #[test]
     fn remove_radius_is_inclusive_on_a_sloped_segment() {
-        let start=WorldPos::new(-6_400,0,-200); let end=WorldPos::new(357_600,0,-273_200);
-        assert!(within_remove_radius(WorldPos::new(0,0,0),start,end));
-        assert!(!within_remove_radius(WorldPos::new(0,0,1),start,end));
+        let start = WorldPos::new(-6_400, 0, -200);
+        let end = WorldPos::new(357_600, 0, -273_200);
+        assert!(within_remove_radius(
+            WorldPos::new(0, 0, 0),
+            start,
+            end
+        ));
+        assert!(!within_remove_radius(
+            WorldPos::new(0, 0, 1),
+            start,
+            end
+        ));
     }
 
     #[test]
