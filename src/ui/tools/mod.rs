@@ -331,22 +331,26 @@ fn nearest_segment_within_remove_radius(
         .filter_map(|segment| {
             let start = network.node(segment.start_node())?.position();
             let end = network.node(segment.end_node())?.position();
-            let distance_squared = point_to_segment_distance_squared_mm(cursor, start, end)?;
-            if within_remove_radius(cursor, start, end) {
-                Some((distance_squared, segment.id()))
-            } else {
-                None
-            }
+            Some((remove_distance(cursor, start, end)?, segment.id()))
         })
-        .min_by(|(left_distance, left_id), (right_distance, right_id)| {
-            left_distance
-                .total_cmp(right_distance)
+        .min_by(|(left, left_id), (right, right_id)| {
+            // Cross-multiplication compares the two fractions exactly. Both are within the remove
+            // radius, so the products stay well inside `i128` for in-bounds segments.
+            (left.numerator * right.denominator)
+                .cmp(&(right.numerator * left.denominator))
                 .then_with(|| left_id.cmp(right_id))
         })
         .map(|(_, segment_id)| segment_id)
 }
 
-fn within_remove_radius(point: WorldPos, start: WorldPos, end: WorldPos) -> bool {
+/// Exact squared distance in mm², as a fraction with a positive denominator.
+struct SquaredDistance {
+    numerator: i128,
+    denominator: i128,
+}
+
+/// Distance from `point` to a finite segment, or `None` beyond the inclusive remove radius.
+fn remove_distance(point: WorldPos, start: WorldPos, end: WorldPos) -> Option<SquaredDistance> {
     let delta = |a: WorldPos, b: WorldPos| {
         (
             i128::from(a.x) - i128::from(b.x),
@@ -358,42 +362,31 @@ fn within_remove_radius(point: WorldPos, start: WorldPos, end: WorldPos) -> bool
     let length_squared = dx * dx + dz * dz;
     let projection = px.saturating_mul(dx).saturating_add(pz.saturating_mul(dz));
     let radius_squared = REMOVE_RADIUS_MM * REMOVE_RADIUS_MM;
-    let near = |(x, z): (i128, i128)| {
-        x.saturating_mul(x).saturating_add(z.saturating_mul(z)) <= radius_squared
+    let to_endpoint = |(x, z): (i128, i128)| {
+        let numerator = x.saturating_mul(x).saturating_add(z.saturating_mul(z));
+        (numerator <= radius_squared).then_some(SquaredDistance {
+            numerator,
+            denominator: 1,
+        })
     };
+
     if projection <= 0 {
-        near((px, pz))
+        to_endpoint((px, pz))
     } else if projection >= length_squared {
-        near(delta(point, end))
+        to_endpoint(delta(point, end))
     } else {
         let cross = dx.saturating_mul(pz).saturating_sub(dz.saturating_mul(px));
-        cross.saturating_mul(cross) <= radius_squared.saturating_mul(length_squared)
+        let numerator = cross.saturating_mul(cross);
+        (numerator <= radius_squared.saturating_mul(length_squared)).then_some(SquaredDistance {
+            numerator,
+            denominator: length_squared,
+        })
     }
 }
 
-fn point_to_segment_distance_squared_mm(
-    point: WorldPos,
-    start: WorldPos,
-    end: WorldPos,
-) -> Option<f64> {
-    let start_x = start.x as f64;
-    let start_z = start.z as f64;
-    let delta_x = end.x as f64 - start_x;
-    let delta_z = end.z as f64 - start_z;
-    let length_squared = delta_x * delta_x + delta_z * delta_z;
-    if !length_squared.is_finite() || length_squared <= 0.0 {
-        return None;
-    }
-
-    let offset_x = point.x as f64 - start_x;
-    let offset_z = point.z as f64 - start_z;
-    let projection = ((offset_x * delta_x + offset_z * delta_z) / length_squared).clamp(0.0, 1.0);
-    let closest_x = start_x + projection * delta_x;
-    let closest_z = start_z + projection * delta_z;
-    let distance_x = point.x as f64 - closest_x;
-    let distance_z = point.z as f64 - closest_z;
-    let distance_squared = distance_x * distance_x + distance_z * distance_z;
-    distance_squared.is_finite().then_some(distance_squared)
+#[cfg(test)]
+fn within_remove_radius(point: WorldPos, start: WorldPos, end: WorldPos) -> bool {
+    remove_distance(point, start, end).is_some()
 }
 
 fn road_error_name(error: RoadError) -> &'static str {
@@ -503,6 +496,33 @@ mod tests {
         assert_eq!(
             nearest_segment_within_remove_radius(&network, WorldPos::new(0, 0, 8_001)),
             None
+        );
+    }
+
+    #[test]
+    fn equal_sloped_distances_are_resolved_by_segment_id() {
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin);
+        // Both roads are exactly sqrt(12_235_600) mm from the origin; `f64` ranked the second first.
+        for (id, start, end) in [
+            (1, (-15_470, -9_217), (24_570, 26_819)),
+            (2, (-23_660, -26_000), (15_990, 9_685)),
+        ] {
+            app.world_mut().write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(id),
+                start: WorldPos::new(start.0, 0, start.1),
+                end: WorldPos::new(end.0, 0, end.1),
+                road_type: RoadTypeId::new(1),
+            });
+            app.world_mut().run_schedule(FixedUpdate);
+        }
+
+        let network = app.world().resource::<RoadNetwork>();
+        assert_eq!(network.segments().count(), 2);
+        let first = network.segments().map(|segment| segment.id()).min();
+        assert_eq!(
+            nearest_segment_within_remove_radius(network, WorldPos::new(0, 0, 0)),
+            first
         );
     }
 

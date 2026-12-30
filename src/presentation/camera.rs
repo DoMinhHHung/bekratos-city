@@ -207,6 +207,17 @@ mod tests {
     }
 
     #[test]
+    fn movement_is_proportional_to_elapsed_time() {
+        let input = Vec2::new(1.0, 1.0);
+        let one_step = move_target(Vec3::ZERO, 0.7, input, 1.0);
+        let half = move_target(Vec3::ZERO, 0.7, input, 0.5);
+        let two_steps = move_target(half, 0.7, input, 0.5);
+
+        assert!(one_step.distance(two_steps) < 0.001);
+        assert!((half.length() - 40.0).abs() < 0.001);
+    }
+
+    #[test]
     fn zoom_is_clamped_to_both_limits() {
         assert_eq!(
             clamp_zoom_distance(CAMERA_MIN_DISTANCE + 1.0, 10.0),
