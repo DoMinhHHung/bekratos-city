@@ -997,6 +997,7 @@ mod tests {
             }
         }
 
+        let all_zoned = state.zones.keys().copied().collect::<Vec<_>>();
         let mut lanes = [0_i64, 1, 2, 3, 4, 5];
         let mut seed = 0x5eed_u64;
         for index in (1..lanes.len()).rev() {
@@ -1018,9 +1019,8 @@ mod tests {
             );
             created.push(roads.segments().last().unwrap().id());
             reconcile_road_zoning_state(&roads, &mut state);
-            let expected = state
-                .zones
-                .keys()
+            let expected = all_zoned
+                .iter()
                 .copied()
                 .filter(|cell| oracle_can_zone(*cell, &roads))
                 .collect::<Vec<_>>();
