@@ -656,6 +656,38 @@ mod tests {
     }
 
     #[test]
+    fn whole_cell_map_bounds_are_inclusive() {
+        assert!(CellId::new(-2_000, -2_000).is_within_world_bounds());
+        assert!(CellId::new(1_999, 1_999).is_within_world_bounds());
+        assert!(!CellId::new(-2_001, 0).is_within_world_bounds());
+        assert!(!CellId::new(2_000, 0).is_within_world_bounds());
+        assert!(!CellId::new(0, -2_001).is_within_world_bounds());
+        assert!(!CellId::new(0, 2_000).is_within_world_bounds());
+    }
+
+    #[test]
+    fn diagonal_and_finite_endpoint_geometry_are_respected() {
+        let mut diagonal = RoadNetwork::default();
+        build_road(
+            &mut diagonal,
+            8,
+            WorldPos::new(-40_000, 0, -40_000),
+            WorldPos::new(40_000, 0, 40_000),
+        );
+        assert!(!can_zone(CellId::new(0, 0), &diagonal));
+        assert!(can_zone(CellId::new(0, 2), &diagonal));
+
+        let mut finite = RoadNetwork::default();
+        build_road(
+            &mut finite,
+            9,
+            WorldPos::new(-8_000, 0, 0),
+            WorldPos::new(8_000, 0, 0),
+        );
+        assert!(!can_zone(CellId::new(-4, 2), &finite));
+    }
+
+    #[test]
     fn zone_commands_are_inclusive_and_enforce_1024_cell_limit_atomically() {
         let roads = RoadNetwork::default();
         let mut state = ZoningState::default();
