@@ -689,6 +689,68 @@ mod tests {
     }
 
     #[test]
+    fn road_edit_that_invalidates_a_cell_removes_building_and_pending_event() {
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+
+        let mut app = lifecycle_app(true, 1);
+        let cell = CellId::new(0, 2);
+        tick(&mut app);
+        assert!(app.world().resource::<BuildingState>().building(cell).is_some());
+
+        app.world_mut()
+            .write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(9),
+                start: WorldPos::new(-40_000, 0, 16_000),
+                end: WorldPos::new(40_000, 0, 16_000),
+                road_type: RoadTypeId::new(1),
+            })
+            .expect("road command message resource exists");
+        tick(&mut app);
+
+        let state = app.world().resource::<BuildingState>();
+        assert!(state.building(cell).is_none());
+        assert!(state.pending_events().is_empty());
+        assert!(!state.empty_zoned_cells().contains(&cell));
+        assert!(app.world().resource::<ZoningState>().zone(cell).is_none());
+    }
+
+    #[test]
+    fn changing_zone_replaces_constructing_building_and_its_event() {
+        use crate::zoning::{ZoneCommand, ZoneCommandId};
+
+        let mut app = lifecycle_app(true, 1);
+        let cell = CellId::new(0, 2);
+        tick(&mut app);
+        let old_id = app
+            .world()
+            .resource::<BuildingState>()
+            .building(cell)
+            .unwrap()
+            .definition()
+            .id
+            .clone();
+
+        app.world_mut()
+            .write_message(ZoneCommand::SetZone {
+                id: ZoneCommandId::new(3),
+                from: cell,
+                to: cell,
+                category: ZoneCategory::Commercial,
+                density: ZoneDensity::High,
+            })
+            .expect("zone command message resource exists");
+        tick(&mut app);
+
+        let state = app.world().resource::<BuildingState>();
+        let building = state.building(cell).unwrap();
+        assert_ne!(building.definition().id, old_id);
+        assert_eq!(building.definition().category, ZoneCategory::Commercial);
+        assert_eq!(building.definition().density, ZoneDensity::High);
+        assert_eq!(building.stage(), BuildingStage::Constructing { completes_at: 4 });
+        assert_eq!(state.pending_events(), &BTreeSet::from([(4, cell)]));
+    }
+
+    #[test]
     fn identical_command_sequences_produce_identical_building_state() {
         fn run_sequence() -> BuildingState {
             let mut app = lifecycle_app(true, 5);
