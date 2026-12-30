@@ -293,6 +293,9 @@ and 10,000 zoned cells, then measure separately:
 2. One 2 km road edit and its incremental zoning reconciliation.
 3. One simulation tick, including due lifecycle events and the bounded start of up to four
    buildings.
+4. One `SetZone` command over a 1,024-cell rectangle with 5,000 road segments in the network.
+   The release-build target for this command is **under 5 ms**; report the measured result even if
+   the target is not met.
 
 Report the measured durations and workload counts in the PR description, including machine and
 toolchain context. Do not add a spatial index unless the repository owner explicitly approves a
