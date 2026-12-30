@@ -289,10 +289,7 @@ fn advance_buildings(
     let tick = clock.tick();
 
     // Drain only due events. A zero-delay upgrade may enqueue another event for this same tick.
-    loop {
-        let Some((due_tick, cell)) = state.pending_events.iter().next().copied() else {
-            break;
-        };
+    while let Some((due_tick, cell)) = state.pending_events.iter().next().copied() {
         if due_tick > tick {
             break;
         }
