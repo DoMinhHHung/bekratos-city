@@ -1,0 +1,17 @@
+(
+    version: 1,
+    buildings: [
+        (id: "commercial_high_1", category: commercial, density: high, level: 1, construction_ticks: 50, upgrade_after_ticks: Some(300), capacity: 40),
+        (id: "commercial_high_2", category: commercial, density: high, level: 2, construction_ticks: 50, upgrade_after_ticks: None, capacity: 80),
+        (id: "commercial_low_1", category: commercial, density: low, level: 1, construction_ticks: 50, upgrade_after_ticks: Some(300), capacity: 20),
+        (id: "commercial_low_2", category: commercial, density: low, level: 2, construction_ticks: 50, upgrade_after_ticks: None, capacity: 40),
+        (id: "industrial_high_1", category: industrial, density: high, level: 1, construction_ticks: 50, upgrade_after_ticks: Some(300), capacity: 40),
+        (id: "industrial_high_2", category: industrial, density: high, level: 2, construction_ticks: 50, upgrade_after_ticks: None, capacity: 80),
+        (id: "industrial_low_1", category: industrial, density: low, level: 1, construction_ticks: 50, upgrade_after_ticks: Some(300), capacity: 20),
+        (id: "industrial_low_2", category: industrial, density: low, level: 2, construction_ticks: 50, upgrade_after_ticks: None, capacity: 40),
+        (id: "residential_high_1", category: residential, density: high, level: 1, construction_ticks: 50, upgrade_after_ticks: Some(300), capacity: 40),
+        (id: "residential_high_2", category: residential, density: high, level: 2, construction_ticks: 50, upgrade_after_ticks: None, capacity: 80),
+        (id: "residential_low_1", category: residential, density: low, level: 1, construction_ticks: 50, upgrade_after_ticks: Some(300), capacity: 20),
+        (id: "residential_low_2", category: residential, density: low, level: 2, construction_ticks: 50, upgrade_after_ticks: None, capacity: 40),
+    ],
+)
