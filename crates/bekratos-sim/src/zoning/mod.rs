@@ -8,6 +8,7 @@ use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use serde::Deserialize;
 
+use crate::building::BuildingState;
 use crate::road::{RoadNetwork, SegmentId, WorldPos};
 use crate::schedule::SimulationSet;
 
@@ -257,10 +258,11 @@ fn process_zone_commands(
     mut changed: MessageWriter<CellChanged>,
     roads: Res<RoadNetwork>,
     mut state: ResMut<ZoningState>,
+    mut buildings: ResMut<BuildingState>,
 ) {
     for command in commands.read().copied() {
         let mut changed_cells = Vec::new();
-        let result = apply_zone_command(command, &roads, &mut state, &mut changed_cells);
+        let result = apply_zone_command(command, &roads, &mut state, &mut buildings, &mut changed_cells);
         for cell in changed_cells {
             changed.write(CellChanged(cell));
         }
@@ -275,6 +277,7 @@ fn apply_zone_command(
     command: ZoneCommand,
     roads: &RoadNetwork,
     state: &mut ZoningState,
+    buildings: &mut BuildingState,
     changed: &mut Vec<CellId>,
 ) -> Result<ZoneCommandOutcome, ZoneCommandError> {
     let (from, to) = match command {
@@ -307,6 +310,7 @@ fn apply_zone_command(
                         continue;
                     }
                     state.zones.insert(cell, zone);
+                    buildings.on_zone_changed(cell, true);
                     changed_cells.push(cell);
                     changed.push(cell);
                 }
@@ -321,7 +325,9 @@ fn apply_zone_command(
             for x in min_x..=max_x {
                 for z in min_z..=max_z {
                     let cell = CellId::new(x, z);
-                    if state.zones.remove(&cell).is_some() {
+                    let zone_removed = state.zones.remove(&cell).is_some();
+                    let building_changed = buildings.on_zone_changed(cell, false);
+                    if zone_removed || building_changed {
                         changed_cells.push(cell);
                         changed.push(cell);
                     }
@@ -339,6 +345,7 @@ fn apply_zone_command(
 fn reconcile_road_zoning(
     roads: Res<RoadNetwork>,
     mut state: ResMut<ZoningState>,
+    mut buildings: ResMut<BuildingState>,
     mut changed: MessageWriter<CellChanged>,
 ) {
     // Read first: borrowing `ZoningState` mutably would mark it changed on every tick.
@@ -346,6 +353,7 @@ fn reconcile_road_zoning(
         return;
     }
     for cell in reconcile_road_zoning_state(&roads, &mut state) {
+        buildings.on_zone_changed(cell, false);
         changed.write(CellChanged(cell));
     }
 }
