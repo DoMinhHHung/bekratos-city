@@ -881,6 +881,7 @@ mod tests {
     #[test]
     fn set_and_clear_zone_commands_are_inclusive_and_report_sorted_cells() {
         let mut roads = RoadNetwork::default();
+        let mut buildings = BuildingState::default();
         build_road(
             &mut roads,
             20,
