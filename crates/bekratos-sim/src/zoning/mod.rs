@@ -374,14 +374,14 @@ fn collect_zoned_candidates(
 ) {
     let padding = i128::from(CANDIDATE_PADDING_MM);
     let size = i128::from(CELL_SIZE_MM);
-    let min_x = ((i128::from(start.x.min(end.x)) - padding).div_euclid(size))
-        .clamp(-2_000, 1_999) as i64;
-    let max_x = ((i128::from(start.x.max(end.x)) + padding).div_euclid(size))
-        .clamp(-2_000, 1_999) as i64;
-    let min_z = ((i128::from(start.z.min(end.z)) - padding).div_euclid(size))
-        .clamp(-2_000, 1_999) as i64;
-    let max_z = ((i128::from(start.z.max(end.z)) + padding).div_euclid(size))
-        .clamp(-2_000, 1_999) as i64;
+    let min_x =
+        ((i128::from(start.x.min(end.x)) - padding).div_euclid(size)).clamp(-2_000, 1_999) as i64;
+    let max_x =
+        ((i128::from(start.x.max(end.x)) + padding).div_euclid(size)).clamp(-2_000, 1_999) as i64;
+    let min_z =
+        ((i128::from(start.z.min(end.z)) - padding).div_euclid(size)).clamp(-2_000, 1_999) as i64;
+    let max_z =
+        ((i128::from(start.z.max(end.z)) + padding).div_euclid(size)).clamp(-2_000, 1_999) as i64;
 
     if min_x > max_x || min_z > max_z {
         return;
@@ -436,7 +436,10 @@ fn segment_square_within_radius(
         let z = i128::from(point.z);
         x >= min_x && x <= max_x && z >= min_z && z <= max_z
     };
-    if inside(start) || inside(end) || segment_intersects_square(start, end, min_x, min_z, max_x, max_z) {
+    if inside(start)
+        || inside(end)
+        || segment_intersects_square(start, end, min_x, min_z, max_x, max_z)
+    {
         return true;
     }
     if point_rectangle_within_radius(start, min_x, min_z, max_x, max_z, radius_mm)
@@ -465,8 +468,20 @@ fn point_rectangle_within_radius(
 ) -> bool {
     let x = i128::from(point.x);
     let z = i128::from(point.z);
-    let dx = if x < min_x { min_x - x } else if x > max_x { x - max_x } else { 0 };
-    let dz = if z < min_z { min_z - z } else if z > max_z { z - max_z } else { 0 };
+    let dx = if x < min_x {
+        min_x - x
+    } else if x > max_x {
+        x - max_x
+    } else {
+        0
+    };
+    let dz = if z < min_z {
+        min_z - z
+    } else if z > max_z {
+        z - max_z
+    } else {
+        0
+    };
     dx * dx + dz * dz <= i128::from(radius_mm).pow(2)
 }
 
@@ -484,9 +499,7 @@ fn segment_intersects_square(
         WorldPos::new(max_x as i64, 0, max_z as i64),
         WorldPos::new(min_x as i64, 0, max_z as i64),
     ];
-    (0..4).any(|index| {
-        segments_intersect(start, end, corners[index], corners[(index + 1) % 4])
-    })
+    (0..4).any(|index| segments_intersect(start, end, corners[index], corners[(index + 1) % 4]))
 }
 
 fn segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> bool {
@@ -503,12 +516,19 @@ fn segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> boo
     let o2 = orient(a, b, d);
     let o3 = orient(c, d, a);
     let o4 = orient(c, d, b);
-    if o1 == 0 && on_segment(c, a, b) { return true; }
-    if o2 == 0 && on_segment(d, a, b) { return true; }
-    if o3 == 0 && on_segment(a, c, d) { return true; }
-    if o4 == 0 && on_segment(b, c, d) { return true; }
-    (o1 < 0 && o2 > 0 || o1 > 0 && o2 < 0)
-        && (o3 < 0 && o4 > 0 || o3 > 0 && o4 < 0)
+    if o1 == 0 && on_segment(c, a, b) {
+        return true;
+    }
+    if o2 == 0 && on_segment(d, a, b) {
+        return true;
+    }
+    if o3 == 0 && on_segment(a, c, d) {
+        return true;
+    }
+    if o4 == 0 && on_segment(b, a, d) {
+        return true;
+    }
+    (o1 < 0 && o2 > 0 || o1 > 0 && o2 < 0) && (o3 < 0 && o4 > 0 || o3 > 0 && o4 < 0)
 }
 
 #[cfg(test)]
@@ -530,7 +550,9 @@ mod tests {
     // Independent test oracle: use floating-point point-to-segment and point-to-rectangle
     // calculations rather than any production geometry helper.
     fn oracle_can_zone(cell: CellId, roads: &RoadNetwork) -> bool {
-        if !cell.is_within_world_bounds() { return false; }
+        if !cell.is_within_world_bounds() {
+            return false;
+        }
         let min_x = cell.x as f64 * CELL_SIZE_MM as f64;
         let min_z = cell.z as f64 * CELL_SIZE_MM as f64;
         let max_x = min_x + CELL_SIZE_MM as f64;
@@ -541,38 +563,45 @@ mod tests {
         for segment in roads.segments() {
             let a = roads.node(segment.start_node()).unwrap().position();
             let b = roads.node(segment.end_node()).unwrap().position();
-            let ax = a.x as f64; let az = a.z as f64;
-            let bx = b.x as f64; let bz = b.z as f64;
-            let dx = bx - ax; let dz = bz - az;
+            let ax = a.x as f64;
+            let az = a.z as f64;
+            let bx = b.x as f64;
+            let bz = b.z as f64;
+            let dx = bx - ax;
+            let dz = bz - az;
             let len2 = dx * dx + dz * dz;
             let distance2 = |px: f64, pz: f64| {
                 if len2 == 0.0 {
-                    return (px-ax)*(px-ax)+(pz-az)*(pz-az);
+                    return (px - ax) * (px - ax) + (pz - az) * (pz - az);
                 }
-                let t = (((px-ax)*dx+(pz-az)*dz)/len2).clamp(0.0,1.0);
-                let qx = ax+t*dx; let qz=az+t*dz;
-                (px-qx)*(px-qx)+(pz-qz)*(pz-qz)
+                let t = (((px - ax) * dx + (pz - az) * dz) / len2).clamp(0.0, 1.0);
+                let qx = ax + t * dx;
+                let qz = az + t * dz;
+                (px - qx) * (px - qx) + (pz - qz) * (pz - qz)
             };
             let mut square_distance2 = f64::INFINITY;
             for ix in 0..=8 {
                 for iz in 0..=8 {
-                    let px = min_x + (max_x-min_x)*ix as f64/8.0;
-                    let pz = min_z + (max_z-min_z)*iz as f64/8.0;
-                    square_distance2 = square_distance2.min(distance2(px,pz));
+                    let px = min_x + (max_x - min_x) * ix as f64 / 8.0;
+                    let pz = min_z + (max_z - min_z) * iz as f64 / 8.0;
+                    square_distance2 = square_distance2.min(distance2(px, pz));
                 }
             }
             // Dense boundary sampling is independent of the production segment/rectangle test.
             for step in 0..=128 {
-                let t=step as f64/128.0;
-                let px=ax+t*dx; let pz=az+t*dz;
-                let qx=px.clamp(min_x,max_x); let qz=pz.clamp(min_z,max_z);
-                square_distance2=square_distance2.min((px-qx)*(px-qx)+(pz-qz)*(pz-qz));
+                let t = step as f64 / 128.0;
+                let px = ax + t * dx;
+                let pz = az + t * dz;
+                let qx = px.clamp(min_x, max_x);
+                let qz = pz.clamp(min_z, max_z);
+                square_distance2 =
+                    square_distance2.min((px - qx) * (px - qx) + (pz - qz) * (pz - qz));
             }
             if square_distance2 <= (ROAD_HALF_WIDTH_MM as f64).powi(2) {
                 return false;
             }
-            if distance2(center_x,center_z) <= (ZONE_FRONTAGE_RADIUS_MM as f64).powi(2) {
-                frontage=true;
+            if distance2(center_x, center_z) <= (ZONE_FRONTAGE_RADIUS_MM as f64).powi(2) {
+                frontage = true;
             }
         }
         frontage
