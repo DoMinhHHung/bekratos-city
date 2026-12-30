@@ -33,9 +33,11 @@ For roads, that ownership includes `WorldPos`, `NodeId`, `SegmentId`, `RoadTypeI
 `RoadCommand`, `RoadCommandResult`, `RoadOutcome`, and `RoadError`. The canonical M1a contract is documented in
 [Road System — M1a](design/road-system-m1a.md).
 
-The simulation crate may depend only on Bevy's `bevy_app`, `bevy_ecs`, and `bevy_time`
-foundations. It must not depend on the Bevy umbrella crate, rendering, windowing, presentation, or
-UI crates. This makes the compiler enforce the intended dependency direction.
+The simulation crate may depend on Bevy's `bevy_app`, `bevy_ecs`, and `bevy_time` foundations,
+plus the explicitly approved data-format dependencies `serde` (derive) and `ron` 0.12 for the
+versioned building catalog. It must not depend on the Bevy umbrella crate, rendering, windowing,
+presentation, or UI crates. No other simulation dependency is permitted without an architecture
+update approved by the owning milestone.
 
 ### Presentation
 
@@ -134,8 +136,10 @@ See [M1a acceptance criteria](MILESTONES.md#m1a--road-simulation-headless) and t
 2. `app.rs` installs engine defaults and top-level plugins.
 3. Core may provide shared primitives and infrastructure; it must not depend on presentation and
    must not own road-domain coordinates or contracts.
-4. `bekratos-sim` may use only its three low-level Bevy dependencies and must never depend on the
-   game crate, presentation, rendering, or UI. Road-domain types and commands are defined here.
+4. `bekratos-sim` may use only the low-level Bevy dependencies `bevy_app`, `bevy_ecs`, and
+   `bevy_time`, plus approved `serde` (derive) and `ron` 0.12 for validated data assets. It must
+   never depend on the game crate, presentation, rendering, or UI. Road-domain types and commands
+   are defined here.
    `RoadNetwork` keeps its fields private; any future serialization/deserialization in M6 must
    live inside `bekratos-sim` so it can access and validate the authoritative representation.
 5. Presentation may read simulation state and Core primitives; it owns only visual output.
@@ -152,8 +156,8 @@ This makes the ordering contract effective even when a host application uses `Si
 without the game's `CorePlugin`. The set type is owned by `bekratos-sim` and re-exported through
 `core::schedule` for application compatibility.
 
-The initial 10 Hz rate is a **provisional default**, not a locked design decision. The game-time
-control boundary lives in `bekratos-sim`: `advance_simulation_clock` is ordered after
+The fixed simulation tick rate is **10 Hz**, as explicitly selected by the repository owner for
+M2. The game-time control boundary lives in `bekratos-sim`: `advance_simulation_clock` is ordered after
 `ApplyCommands` and before `Advance`, and runs only when `SimulationRunning == true`. Systems in
 `Advance` see the incremented tick for that fixed frame. The game crate may write the running
 state but must not pause `Time<Virtual>`, because `FixedUpdate` follows virtual time. Keep
