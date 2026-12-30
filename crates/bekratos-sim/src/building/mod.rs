@@ -643,6 +643,34 @@ mod tests {
     }
 
     #[test]
+    fn removing_catalog_freezes_existing_construction_until_catalog_returns() {
+        let mut app = lifecycle_app(true, 1);
+        let cell = CellId::new(0, 2);
+        tick(&mut app);
+        app.world_mut().remove_resource::<BuildingCatalog>();
+        tick(&mut app);
+        tick(&mut app);
+
+        let state = app.world().resource::<BuildingState>();
+        assert_eq!(
+            state.building(cell).unwrap().stage(),
+            BuildingStage::Constructing { completes_at: 3 }
+        );
+        assert_eq!(state.pending_events(), &BTreeSet::from([(3, cell)]));
+
+        app.insert_resource(test_catalog());
+        tick(&mut app);
+        assert_eq!(
+            app.world()
+                .resource::<BuildingState>()
+                .building(cell)
+                .unwrap()
+                .stage(),
+            BuildingStage::Occupied
+        );
+    }
+
+    #[test]
     fn pause_freezes_building_progress_but_zone_commands_still_apply() {
         use crate::schedule::{SimulationClock, SimulationRunning};
         let mut app = lifecycle_app(true, 1);
