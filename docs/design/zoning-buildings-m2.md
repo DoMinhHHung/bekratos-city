@@ -47,9 +47,9 @@ Only cells wholly inside the inclusive world bounds are valid. With
 `[-16_000_000, +16_000_000]` on both horizontal axes. Consequently, valid cell indices are
 `-2_000..=1_999` on each axis.
 
-Cell IDs derive `Copy`, `Eq`, `Ord`, and `Hash`. Ordered maps and sets use ascending
-`CellId` order (x, then z, according to the derived tuple/struct ordering selected by the
-implementation and documented in the public type).
+Cell IDs derive `Copy`, `Eq`, `Ord`, and `Hash`. Declare fields in this order:
+`x` then `z`; derived `Ord` therefore sorts by x first, then z. This order is part of the
+public deterministic ordering contract.
 
 ## 3. Road-relative zone eligibility
 
@@ -154,15 +154,19 @@ revision changes:
 1. Build the current ordered segment snapshot.
 2. Compare old and current snapshots by `SegmentId`, detecting added, removed, and geometry-
    changed segments.
-3. For each changed segment, collect candidate cells around both its old and new finite geometry.
-   Candidate discovery must cover cells whose centre could be within 24,000 mm of that segment
-   (frontage changes), and cells whose square could be within 2,000 mm of it (clearance changes).
-   Expand the segment's axis-aligned bounds conservatively by the corresponding radius and the
-   cell half-size before converting the range to cell indices.
-4. Deduplicate candidates in a `BTreeSet<CellId>`.
-5. Re-evaluate only candidate cells that are currently zoned. If a zoned cell is no longer
-   zoneable against the complete current road network, remove both its zone and building state,
-   cancel its pending lifecycle event, and publish `CellChanged(cell)`.
+3. For each changed segment, derive a conservative cell-index rectangle around both its old
+   and new finite geometry. Expand each segment's axis-aligned bounds by 24,000 mm plus the
+   cell half-size; this covers every cell whose centre could enter/leave the frontage radius and
+   every square that could violate the 2,000 mm clearance. Clamp the resulting x range to valid
+   cell bounds.
+4. Do not enumerate unzoned cells. Keep zones in a `BTreeMap<CellId, Zone>`; for each candidate
+   x value, use `BTreeMap::range` over that x interval and filter the returned entries by the
+   candidate z interval. Union the matching already-zoned keys from old/new segment rectangles
+   into a `BTreeSet<CellId>`. This makes candidate work proportional to existing zones in the
+   affected x ranges, not to empty grid area.
+5. Re-evaluate only those currently zoned candidate cells against the complete current road
+   network. If a zoned cell is no longer zoneable, remove its zone and building state, cancel
+   its pending lifecycle event, and publish `CellChanged(cell)`.
 6. Replace the stored segment snapshot and revision only after reconciliation completes.
 
 A newly added or changed segment may make previously unzoned cells eligible, but zoning is never
@@ -186,8 +190,10 @@ building entries with exactly these fields:
 - `upgrade_after_ticks: Option<u64>`
 - `capacity`
 
-The catalog must define Residential, Commercial, and Industrial at Low and High density, each
-with levels 1 and 2. Suggested tuning values are 50 construction ticks and 300 upgrade ticks.
+The shipped `assets/buildings/catalog.ron` defines Residential, Commercial, and Industrial
+at Low and High density, each with levels 1 and 2. Suggested tuning values are 50 construction
+ticks and 300 upgrade ticks. This is a constraint on the shipped asset, not a parser-wide
+maximum: the parser accepts any non-empty, contiguous level sequence beginning at level 1.
 Catalog entries are data, not hard-coded category/level branches in lifecycle systems.
 
 The pure simulation API is:
@@ -210,8 +216,15 @@ Reject a catalog if any of the following is true:
 - A level has an `upgrade_after_ticks` value when no next level exists.
 - A level has no `upgrade_after_ticks` value when a next level exists.
 
-Every category/density pair must therefore have exactly levels 1 and 2 for this versioned asset.
-Catalog ordering is deterministic; matching entries are sorted by `id` before selection.
+The parser does not require exactly two levels; it accepts contiguous levels 1..=N for each
+category/density pair. The shipped catalog asset is separately required to contain exactly
+levels 1 and 2 for every pair. Catalog ordering is deterministic; matching entries are sorted
+by `id` before selection.
+
+`BuildingCatalog` is a Bevy `Resource`. If the resource is absent, simulation must not start
+or advance construction and must not panic; zoning and road simulation remain usable. The game
+crate loads the embedded catalog in PR B. If parsing fails, game startup must stop with a clear,
+actionable error message that identifies the catalog asset and parse/validation cause.
 
 ## 8. Building lifecycle
 
@@ -223,14 +236,20 @@ Only `SimulationSet::Advance` progresses construction and upgrade timers. Pause 
 progress. A building is removed when its zone is cleared, its zone changes, or its cell becomes
 invalid after a road revision.
 
-At the beginning of each simulation tick, start at most **four** new buildings. Eligible cells
-are zoned cells without a building, visited in ascending `CellId` order. For each cell, select
-catalog entries matching its category and density, sorted by `id`, and choose index:
+Maintain a `BTreeSet<CellId>` of zoned cells that currently have no building. Update it on
+zone creation/change/clear, building start/completion/destruction, and road reconciliation.
+At the beginning of each simulation tick, start at most **four** new buildings by iterating this
+set in ascending `CellId` order; do not scan every zone or the map each tick.
+
+A missing `BuildingCatalog` resource means no building may start or progress; it is a safe
+no-op, not a panic. For a cell, first select catalog entries matching its category, density,
+and **level 1**, sorted by `id`. Only these level-1 entries are candidates for a new building.
+Choose the index using:
 
 `((x as i64).wrapping_mul(73_856_093) ^ (z as i64).wrapping_mul(19_349_663)).rem_euclid(n)`
 
-where `n` is the number of matching entries. The initial building starts at level 1. No RNG is
-used. If fewer than four eligible cells exist, start only those available.
+where `n` is the number of matching level-1 entries. No RNG is used. If fewer than four
+eligible cells exist, start only those available.
 
 Do not decrement a remaining-ticks counter every tick. Store the absolute completion tick for
 each construction/upgrade and keep pending work in:
@@ -240,8 +259,10 @@ each construction/upgrade and keep pending work in:
 At each `Advance`, process only events whose completion tick is due. On completion:
 - `Constructing(level)` becomes `Occupied(level)`.
 - If a next catalog level exists, schedule its upgrade at the occupied level's configured
-  `upgrade_after_ticks` boundary, then transition to `Constructing(level + 1)` when that
-  boundary is reached.
+  `upgrade_after_ticks` boundary. At that boundary, select the entry matching the same
+  category and density at exactly `level + 1`, sorted by `id`, and use the same cell hash
+  formula (with the matching-entry count for that level) to select the upgrade definition.
+  Then transition to `Constructing(level + 1)`.
 - `Constructing(level + 1)` completes to `Occupied(level + 1)`.
 - The final level remains occupied and has no further scheduled upgrade.
 
@@ -297,6 +318,9 @@ from test timings.
 - Removing a road updates frontage and clears zones that no longer qualify.
 - For fixed-seed random road command sequences, incremental reconciliation produces exactly the
   same zoned-cell set as a fresh full recomputation using the independent test oracle.
+- A 16 km-long road edit uses the indexed `BTreeMap::range` candidate discovery, visits only
+  already-zoned candidates in its affected x/z bounds, and produces the same result as the
+  independent full-recomputation oracle.
 
 ### Catalog and lifecycle
 - The real RON asset parses successfully.
