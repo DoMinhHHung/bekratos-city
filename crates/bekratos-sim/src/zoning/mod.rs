@@ -262,7 +262,13 @@ fn process_zone_commands(
 ) {
     for command in commands.read().copied() {
         let mut changed_cells = Vec::new();
-        let result = apply_zone_command(command, &roads, &mut state, &mut buildings, &mut changed_cells);
+        let result = apply_zone_command(
+            command,
+            &roads,
+            &mut state,
+            &mut buildings,
+            &mut changed_cells,
+        );
         for cell in changed_cells {
             changed.write(CellChanged(cell));
         }
@@ -714,9 +720,9 @@ mod tests {
         {
             return true;
         }
-        corners.into_iter().any(|corner| {
-            oracle_point_segment_within_radius(corner, start, end, radius)
-        })
+        corners
+            .into_iter()
+            .any(|corner| oracle_point_segment_within_radius(corner, start, end, radius))
     }
 
     fn oracle_can_zone(cell: CellId, roads: &RoadNetwork) -> bool {
@@ -731,12 +737,7 @@ mod tests {
             if oracle_segment_square_within_radius(start, end, cell, ROAD_HALF_WIDTH_MM) {
                 return false;
             }
-            if oracle_point_segment_within_radius(
-                center,
-                start,
-                end,
-                ZONE_FRONTAGE_RADIUS_MM,
-            ) {
+            if oracle_point_segment_within_radius(center, start, end, ZONE_FRONTAGE_RADIUS_MM) {
                 frontage = true;
             }
         }
