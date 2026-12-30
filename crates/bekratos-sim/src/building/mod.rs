@@ -239,14 +239,15 @@ impl BuildingState {
         &self.pending_events
     }
 
-    pub(crate) fn on_zone_changed(&mut self, cell: CellId, remains_zoned: bool) {
+    pub(crate) fn on_zone_changed(&mut self, cell: CellId, remains_zoned: bool) -> bool {
+        let had_building = self.buildings.remove(&cell).is_some();
+        let had_pending = self.pending_by_cell.contains_key(&cell);
+        let was_empty = self.empty_zoned_cells.remove(&cell);
         self.cancel_pending(cell);
-        self.buildings.remove(&cell);
         if remains_zoned {
             self.empty_zoned_cells.insert(cell);
-        } else {
-            self.empty_zoned_cells.remove(&cell);
         }
+        had_building || had_pending || was_empty
     }
 
     fn cancel_pending(&mut self, cell: CellId) {
