@@ -5,14 +5,14 @@
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use bevy_app::{App, FixedUpdate};
-use bevy_ecs::prelude::World;
 use bekratos_sim::building::{BuildingCatalog, BuildingState, parse_catalog};
 use bekratos_sim::road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, WorldPos};
 use bekratos_sim::schedule::SimulationClock;
 use bekratos_sim::zoning::{
     CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity, ZoningState,
 };
+use bevy_app::{App, FixedUpdate};
+use bevy_ecs::prelude::World;
 
 const ROAD_COUNT: usize = 5_000;
 const ZONED_CELL_COUNT: usize = 10_000;
@@ -51,12 +51,7 @@ fn run_tick(app: &mut App) {
     app.world_mut().run_schedule(FixedUpdate);
 }
 
-fn measure_road_edit(
-    app: &mut App,
-    id: u64,
-    start: WorldPos,
-    end: WorldPos,
-) -> Duration {
+fn measure_road_edit(app: &mut App, id: u64, start: WorldPos, end: WorldPos) -> Duration {
     let before = app.world().resource::<RoadNetwork>().segments().count();
     send_road(app.world_mut(), id, start, end);
     let started = Instant::now();
@@ -126,7 +121,10 @@ fn create_ten_thousand_zones(app: &mut App) {
     }
     run_tick(app);
     let actual = app.world().resource::<ZoningState>().zone_count();
-    assert_eq!(actual, ZONED_CELL_COUNT, "expected 10,000 eligible zoned cells");
+    assert_eq!(
+        actual, ZONED_CELL_COUNT,
+        "expected 10,000 eligible zoned cells"
+    );
 }
 
 fn main() {
@@ -192,7 +190,11 @@ fn main() {
     let road_count = app.world().resource::<RoadNetwork>().segments().count();
     let zone_count = app.world().resource::<ZoningState>().zone_count();
     let building_count = app.world().resource::<BuildingState>().buildings().len();
-    let pending_count = app.world().resource::<BuildingState>().pending_events().len();
+    let pending_count = app
+        .world()
+        .resource::<BuildingState>()
+        .pending_events()
+        .len();
     let rustc = std::process::Command::new("rustc")
         .arg("--version")
         .output()
@@ -201,7 +203,11 @@ fn main() {
         .unwrap_or_else(|| "rustc version unavailable".to_owned());
 
     println!("Bekratos City zoning/building benchmark (release)");
-    println!("OS/arch: {}/{}", std::env::consts::OS, std::env::consts::ARCH);
+    println!(
+        "OS/arch: {}/{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     println!("Toolchain: {rustc}");
     println!("Setup: {setup_elapsed:?}");
     println!("Road segments: {road_count}");
