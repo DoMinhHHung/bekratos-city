@@ -617,7 +617,10 @@ mod tests {
         tick(&mut app);
         tick(&mut app);
         let state = app.world().resource::<BuildingState>();
-        assert_eq!(state.building(cell).unwrap().stage(), BuildingStage::Occupied);
+        assert_eq!(
+            state.building(cell).unwrap().stage(),
+            BuildingStage::Occupied
+        );
         assert!(state.pending_events().is_empty());
     }
 
