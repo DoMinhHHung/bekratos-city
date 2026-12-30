@@ -930,6 +930,7 @@ mod tests {
                 },
                 &roads,
                 &mut state,
+                &mut buildings,
                 &mut changed,
             ),
             Ok(ZoneCommandOutcome::Cleared {
