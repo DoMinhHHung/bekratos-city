@@ -946,10 +946,7 @@ mod tests {
             WorldPos::new(-40_000, 0, 16_000),
             WorldPos::new(40_000, 0, 16_000),
         );
-        assert_eq!(
-            reconcile_road_zoning_state(&roads, &mut state),
-            vec![cell]
-        );
+        assert_eq!(reconcile_road_zoning_state(&roads, &mut state), vec![cell]);
         assert!(!state.zones.contains_key(&cell));
 
         let mut frontage_roads = RoadNetwork::default();
@@ -1013,9 +1010,7 @@ mod tests {
         let mut lanes = [0_i64, 1, 2, 3, 4, 5];
         let mut seed = 0x5eed_u64;
         for index in (1..lanes.len()).rev() {
-            seed = seed
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1);
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
             let swap_index = (seed % (index as u64 + 1)) as usize;
             lanes.swap(index, swap_index);
         }
