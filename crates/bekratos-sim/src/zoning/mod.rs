@@ -159,22 +159,52 @@ impl ZoningState {
 
 /// Tests whether a cell satisfies both road-clearance and road-frontage constraints.
 pub fn can_zone(cell: CellId, roads: &RoadNetwork) -> bool {
+    zoneable(cell, &road_spans_near(roads, cell, cell))
+}
+
+type RoadSpan = (WorldPos, WorldPos);
+
+/// Whether a span's bounding box comes within the frontage radius of the box spanned by two cells.
+/// A span outside it can neither block a cell in that box nor give it frontage.
+fn span_reaches((start, end): RoadSpan, min: CellId, max: CellId) -> bool {
+    let reach = i128::from(ZONE_FRONTAGE_RADIUS_MM);
+    let (min_x, min_z, _, _) = min.bounds();
+    let (_, _, max_x, max_z) = max.bounds();
+
+    i128::from(start.x.max(end.x)) >= min_x - reach
+        && i128::from(start.x.min(end.x)) <= max_x + reach
+        && i128::from(start.z.max(end.z)) >= min_z - reach
+        && i128::from(start.z.min(end.z)) <= max_z + reach
+}
+
+/// Collects, in one pass over the network, every segment that can affect the cells `min..=max`.
+fn road_spans_near(roads: &RoadNetwork, min: CellId, max: CellId) -> Vec<RoadSpan> {
+    roads
+        .segments()
+        .map(|segment| {
+            let position = |id| {
+                roads
+                    .node(id)
+                    .expect("road segment node must exist")
+                    .position()
+            };
+            (position(segment.start_node()), position(segment.end_node()))
+        })
+        .filter(|&span| span_reaches(span, min, max))
+        .collect()
+}
+
+fn zoneable(cell: CellId, spans: &[RoadSpan]) -> bool {
     if !cell.is_within_world_bounds() {
         return false;
     }
 
     let center = cell.center();
     let mut has_frontage = false;
-    for segment in roads.segments() {
-        let Some(start_node) = roads.node(segment.start_node()) else {
-            return false;
-        };
-        let Some(end_node) = roads.node(segment.end_node()) else {
-            return false;
-        };
-        let start = start_node.position();
-        let end = end_node.position();
-
+    for &(start, end) in spans {
+        if !span_reaches((start, end), cell, cell) {
+            continue;
+        }
         if segment_square_within_radius(start, end, cell, ROAD_HALF_WIDTH_MM) {
             return false;
         }
@@ -265,10 +295,12 @@ fn apply_zone_command(
             category, density, ..
         } => {
             let zone = Zone { category, density };
+            let spans =
+                road_spans_near(roads, CellId::new(min_x, min_z), CellId::new(max_x, max_z));
             for x in min_x..=max_x {
                 for z in min_z..=max_z {
                     let cell = CellId::new(x, z);
-                    if !can_zone(cell, roads) || state.zones.get(&cell) == Some(&zone) {
+                    if !zoneable(cell, &spans) || state.zones.get(&cell) == Some(&zone) {
                         continue;
                     }
                     state.zones.insert(cell, zone);
@@ -306,6 +338,10 @@ fn reconcile_road_zoning(
     mut state: ResMut<ZoningState>,
     mut changed: MessageWriter<CellChanged>,
 ) {
+    // Read first: borrowing `ZoningState` mutably would mark it changed on every tick.
+    if state.synced_revision == Some(roads.revision()) {
+        return;
+    }
     for cell in reconcile_road_zoning_state(&roads, &mut state) {
         changed.write(CellChanged(cell));
     }
