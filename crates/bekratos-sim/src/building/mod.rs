@@ -164,9 +164,11 @@ pub fn parse_catalog(source: &str) -> Result<BuildingCatalog, CatalogError> {
     }
 
     for entry in &entries {
-        let has_next_level = levels
-            .get(&(entry.category, entry.density))
-            .is_some_and(|pair_levels| pair_levels.contains(&(entry.level + 1)));
+        let has_next_level = entry.level.checked_add(1).is_some_and(|next_level| {
+            levels
+                .get(&(entry.category, entry.density))
+                .is_some_and(|pair_levels| pair_levels.contains(&next_level))
+        });
         if entry.upgrade_after_ticks.is_some() != has_next_level {
             return Err(CatalogError::UpgradeScheduleMismatch(entry.id.clone()));
         }
