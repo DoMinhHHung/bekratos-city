@@ -924,7 +924,7 @@ fn allocate_segment_id(next_id: &mut u64) -> Result<SegmentId, RoadError> {
 }
 
 /// Plans and applies each command against the network left by the previous command in this tick.
-pub(super) fn process_road_commands(
+pub(crate) fn process_road_commands(
     mut commands: MessageReader<RoadCommand>,
     mut results: MessageWriter<RoadCommandResult>,
     mut network: ResMut<RoadNetwork>,
