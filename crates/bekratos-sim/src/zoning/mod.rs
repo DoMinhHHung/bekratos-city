@@ -389,7 +389,7 @@ fn collect_zoned_candidates(
 
     let lower = CellId::new(min_x, i64::MIN);
     let upper = CellId::new(max_x, i64::MAX);
-    for (&cell, _) in zones.range(lower..=upper) {
+    for cell in zones.range(lower..=upper).map(|(cell, _)| *cell) {
         if (min_z..=max_z).contains(&cell.z) {
             candidates.insert(cell);
         }
@@ -499,7 +499,9 @@ fn segment_intersects_square(
         WorldPos::new(max_x as i64, 0, max_z as i64),
         WorldPos::new(min_x as i64, 0, max_z as i64),
     ];
-    (0..4).any(|index| segments_intersect(start, end, corners[index], corners[(index + 1) % 4]))
+    corners.iter().enumerate().any(|(index, corner)| {
+        segments_intersect(start, end, *corner, corners[(index + 1) % corners.len()])
+    })
 }
 
 fn segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> bool {
