@@ -630,6 +630,54 @@ mod tests {
     }
 
     #[test]
+    fn set_and_clear_zone_commands_are_inclusive_and_report_sorted_cells() {
+        let mut roads = RoadNetwork::default();
+        build_road(&mut roads, 20, WorldPos::new(-40_000,0,0), WorldPos::new(40_000,0,0));
+        let mut state = ZoningState::default();
+        let mut changed = Vec::new();
+        let command = ZoneCommand::SetZone {
+            id: ZoneCommandId::new(40),
+            from: CellId::new(1, 2),
+            to: CellId::new(0, 2),
+            category: ZoneCategory::Industrial,
+            density: ZoneDensity::High,
+        };
+        assert_eq!(
+            apply_zone_command(command, &roads, &mut state, &mut changed),
+            Ok(ZoneCommandOutcome::Set {
+                changed_cells: vec![CellId::new(0,2), CellId::new(1,2)],
+            })
+        );
+        assert_eq!(changed, vec![CellId::new(0,2), CellId::new(1,2)]);
+        assert_eq!(state.zone(CellId::new(0,2)).unwrap().category, ZoneCategory::Industrial);
+        assert_eq!(state.zone(CellId::new(1,2)).unwrap().density, ZoneDensity::High);
+
+        changed.clear();
+        assert_eq!(
+            apply_zone_command(command, &roads, &mut state, &mut changed),
+            Ok(ZoneCommandOutcome::NoEligibleCells)
+        );
+        assert!(changed.is_empty());
+
+        assert_eq!(
+            apply_zone_command(
+                ZoneCommand::ClearZone {
+                    id: ZoneCommandId::new(41),
+                    from: CellId::new(1,2),
+                    to: CellId::new(0,2),
+                },
+                &roads,
+                &mut state,
+                &mut changed,
+            ),
+            Ok(ZoneCommandOutcome::Cleared {
+                changed_cells: vec![CellId::new(0,2), CellId::new(1,2)],
+            })
+        );
+        assert!(state.zones.is_empty());
+    }
+
+    #[test]
     fn exact_clearance_and_frontage_thresholds_use_closed_integer_boundaries() {
         let cell = CellId::new(0, 2);
         let mut roads = RoadNetwork::default();
