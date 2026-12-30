@@ -821,6 +821,7 @@ mod tests {
     fn zone_commands_are_inclusive_and_enforce_1024_cell_limit_atomically() {
         let roads = RoadNetwork::default();
         let mut state = ZoningState::default();
+        let mut buildings = BuildingState::default();
         let zone = Zone {
             category: ZoneCategory::Residential,
             density: ZoneDensity::Low,
@@ -837,6 +838,7 @@ mod tests {
             },
             &roads,
             &mut state,
+            &mut buildings,
             &mut changed,
         );
         assert_eq!(
@@ -856,6 +858,7 @@ mod tests {
             },
             &roads,
             &mut state,
+            &mut buildings,
             &mut changed,
         );
         assert_eq!(accepted, Err(ZoneCommandError::NothingToClear));
@@ -868,6 +871,7 @@ mod tests {
             },
             &roads,
             &mut state,
+            &mut buildings,
             &mut changed,
         );
         assert_eq!(rejected, Err(ZoneCommandError::TooLarge));
@@ -894,7 +898,7 @@ mod tests {
         };
 
         assert_eq!(
-            apply_zone_command(command, &roads, &mut state, &mut changed),
+            apply_zone_command(command, &roads, &mut state, &mut buildings, &mut changed),
             Ok(ZoneCommandOutcome::Set {
                 changed_cells: vec![CellId::new(0, 2), CellId::new(1, 2)],
             })
@@ -911,7 +915,7 @@ mod tests {
 
         changed.clear();
         assert_eq!(
-            apply_zone_command(command, &roads, &mut state, &mut changed),
+            apply_zone_command(command, &roads, &mut state, &mut buildings, &mut changed),
             Err(ZoneCommandError::NoEligibleCells)
         );
         assert!(changed.is_empty());
