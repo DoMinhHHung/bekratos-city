@@ -33,7 +33,7 @@ Acceptance evidence:
 
 **Status: In Progress**
 
-Milestone 1 is delivered in two ordered stages. M1a is complete and accepted; M1b is now in progress.
+Milestone 1 is delivered in two ordered stages. M1a and M1b are complete and accepted.
 
 ### M1a — Road Simulation (Headless)
 
@@ -68,7 +68,7 @@ The canonical design and implementation contract is [Road System — M1a](design
 
 ### M1b — Road Presentation + Tool
 
-**Status: In Progress**
+**Status: Done**
 
 Project the accepted M1a road state into simple render meshes and provide a basic player camera and
 road editing tool. M1b is a game-crate Presentation/UI feature; it does not change
@@ -99,9 +99,14 @@ Acceptance criteria:
 
 The M1b implementation contract is [Road Presentation + Tool — M1b](design/road-presentation-m1b.md).
 
+Completion evidence:
+- The repository owner accepted M1b and merged [PR #8](https://github.com/DoMinhHHung/bekratos-city/pull/8).
+- The merge commit on `main` is `ccbb0ddc5d82ab6d169ac72877013b3119ca2119` (PR head before merge: `0b417bb`).
+- GitHub Actions [run #109](https://github.com/DoMinhHHung/bekratos-city/actions/runs/52725286218) on that exact commit completed **7/7 jobs successfully**, including macOS: Format and Clippy, Workspace tests, WebAssembly build, Windows check, macOS check, MSRV check (1.97.1), and Dependency security audit.
+
 ## Milestone 2 — Zoning and Buildings
 
-**Status: Preparing**
+**Status: In Progress**
 
 Connect zoning decisions to parcel/frontage rules and the building lifecycle.
 
