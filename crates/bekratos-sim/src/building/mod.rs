@@ -391,6 +391,10 @@ mod tests {
         )
     }
 
+    fn test_catalog() -> BuildingCatalog {
+        parse_catalog(&catalog_with_levels(&[1, 2])).unwrap()
+    }
+
     #[test]
     fn shipped_catalog_asset_parses_and_contains_exactly_two_levels_per_pair() {
         let catalog = parse_catalog(include_str!("../../../../assets/buildings/catalog.ron"))
