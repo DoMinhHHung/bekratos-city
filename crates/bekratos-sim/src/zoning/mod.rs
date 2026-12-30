@@ -1051,28 +1051,56 @@ mod tests {
     }
 
     #[test]
-    fn long_16_km_road_edit_reconciles_only_existing_zones() {
+    fn long_16_km_road_edit_reconciles_only_zoned_cells_in_its_bounds() {
         let mut roads = RoadNetwork::default();
-        let mut state = ZoningState::default();
-        for x in -1_000..1_000 {
-            state.zones.insert(
-                CellId::new(x, 2),
-                Zone {
-                    category: ZoneCategory::Residential,
-                    density: ZoneDensity::Low,
-                },
-            );
-        }
         build_road(
             &mut roads,
             7,
             WorldPos::new(-8_000_000, 0, 0),
             WorldPos::new(8_000_000, 0, 0),
         );
+        build_road(
+            &mut roads,
+            8,
+            WorldPos::new(-8_000_000, 0, 800_000),
+            WorldPos::new(8_000_000, 0, 800_000),
+        );
+
+        let mut state = ZoningState::default();
+        for x in -1_000..1_000 {
+            for z in [2, 102] {
+                state.zones.insert(
+                    CellId::new(x, z),
+                    Zone {
+                        category: ZoneCategory::Residential,
+                        density: ZoneDensity::Low,
+                    },
+                );
+            }
+        }
+        assert!(reconcile_road_zoning_state(&roads, &mut state).is_empty());
+        assert_eq!(state.zones.len(), 4_000);
+
+        build_road(
+            &mut roads,
+            9,
+            WorldPos::new(-8_000_000, 0, 16_000),
+            WorldPos::new(8_000_000, 0, 16_000),
+        );
+        let mut candidates = BTreeSet::new();
+        collect_zoned_candidates(
+            &state.zones,
+            WorldPos::new(-8_000_000, 0, 16_000),
+            WorldPos::new(8_000_000, 0, 16_000),
+            &mut candidates,
+        );
+        assert_eq!(candidates.len(), 2_000);
+        assert!(candidates.iter().all(|cell| cell.z == 2));
+
         let removed = reconcile_road_zoning_state(&roads, &mut state);
-        assert!(removed.is_empty());
+        assert_eq!(removed.len(), 2_000);
         assert_eq!(state.zones.len(), 2_000);
-        assert_eq!(state.segment_snapshot.len(), 1);
+        assert!(state.zones.keys().all(|cell| cell.z == 102));
         for cell in state.zones.keys().copied() {
             assert_eq!(can_zone(cell, &roads), oracle_can_zone(cell, &roads));
         }
