@@ -74,7 +74,10 @@ impl std::fmt::Display for CatalogError {
                 "catalog levels are not contiguous from 1 for {category:?}/{density:?}"
             ),
             Self::UpgradeScheduleMismatch(id) => {
-                write!(formatter, "building '{id}' has an inconsistent upgrade_after_ticks")
+                write!(
+                    formatter,
+                    "building '{id}' has an inconsistent upgrade_after_ticks"
+                )
             }
         }
     }
@@ -104,10 +107,7 @@ impl BuildingCatalog {
         if indices.is_empty() {
             return None;
         }
-        let hash = cell
-            .x
-            .wrapping_mul(73_856_093)
-            ^ cell.z.wrapping_mul(19_349_663);
+        let hash = cell.x.wrapping_mul(73_856_093) ^ cell.z.wrapping_mul(19_349_663);
         let index = hash.rem_euclid(indices.len() as i64) as usize;
         self.entries.get(indices[index])
     }
@@ -405,9 +405,21 @@ mod tests {
             ZoneCategory::Industrial,
         ] {
             for density in [ZoneDensity::Low, ZoneDensity::High] {
-                assert!(catalog.select(category, density, 1, CellId::new(0, 0)).is_some());
-                assert!(catalog.select(category, density, 2, CellId::new(0, 0)).is_some());
-                assert!(catalog.select(category, density, 3, CellId::new(0, 0)).is_none());
+                assert!(
+                    catalog
+                        .select(category, density, 1, CellId::new(0, 0))
+                        .is_some()
+                );
+                assert!(
+                    catalog
+                        .select(category, density, 2, CellId::new(0, 0))
+                        .is_some()
+                );
+                assert!(
+                    catalog
+                        .select(category, density, 3, CellId::new(0, 0))
+                        .is_none()
+                );
             }
         }
     }
@@ -519,19 +531,21 @@ mod tests {
                 ],
             )"#,
         ).unwrap();
-        let first = catalog.select(
-            ZoneCategory::Residential,
-            ZoneDensity::Low,
-            1,
-            CellId::new(0, 0),
-        ).unwrap();
+        let first = catalog
+            .select(
+                ZoneCategory::Residential,
+                ZoneDensity::Low,
+                1,
+                CellId::new(0, 0),
+            )
+            .unwrap();
         assert_eq!(first.id, "a_first");
     }
 
     fn lifecycle_app(with_catalog: bool, zone_count: i64) -> App {
-        use bevy_app::App;
         use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
         use crate::zoning::{ZoneCommand, ZoneCommandId};
+        use bevy_app::App;
 
         let mut app = App::new();
         app.add_plugins(crate::SimulationPlugin);
@@ -577,13 +591,20 @@ mod tests {
 
         tick(&mut app);
         assert!(matches!(
-            app.world().resource::<BuildingState>().building(cell).unwrap().stage(),
+            app.world()
+                .resource::<BuildingState>()
+                .building(cell)
+                .unwrap()
+                .stage(),
             BuildingStage::Constructing { completes_at: 3 }
         ));
 
         tick(&mut app);
         let state = app.world().resource::<BuildingState>();
-        assert_eq!(state.building(cell).unwrap().stage(), BuildingStage::Occupied);
+        assert_eq!(
+            state.building(cell).unwrap().stage(),
+            BuildingStage::Occupied
+        );
         assert_eq!(state.pending_events(), &BTreeSet::from([(6, cell)]));
 
         tick(&mut app);
@@ -616,7 +637,12 @@ mod tests {
 
         app.insert_resource(test_catalog());
         tick(&mut app);
-        assert!(app.world().resource::<BuildingState>().building(cell).is_some());
+        assert!(
+            app.world()
+                .resource::<BuildingState>()
+                .building(cell)
+                .is_some()
+        );
     }
 
     #[test]
@@ -639,7 +665,12 @@ mod tests {
             .set_running(true);
         tick(&mut app);
         assert_eq!(app.world().resource::<SimulationClock>().tick(), 1);
-        assert!(app.world().resource::<BuildingState>().building(cell).is_some());
+        assert!(
+            app.world()
+                .resource::<BuildingState>()
+                .building(cell)
+                .is_some()
+        );
     }
 
     #[test]
@@ -650,7 +681,12 @@ mod tests {
         let mut app = lifecycle_app(true, 1);
         let cell = CellId::new(0, 2);
         tick(&mut app);
-        assert!(app.world().resource::<BuildingState>().building(cell).is_some());
+        assert!(
+            app.world()
+                .resource::<BuildingState>()
+                .building(cell)
+                .is_some()
+        );
 
         app.world_mut()
             .resource_mut::<SimulationRunning>()
@@ -697,7 +733,12 @@ mod tests {
         let mut app = lifecycle_app(true, 1);
         let cell = CellId::new(0, 2);
         tick(&mut app);
-        assert!(app.world().resource::<BuildingState>().building(cell).is_some());
+        assert!(
+            app.world()
+                .resource::<BuildingState>()
+                .building(cell)
+                .is_some()
+        );
 
         app.world_mut()
             .write_message(RoadCommand::BuildStraight {
@@ -748,7 +789,10 @@ mod tests {
         assert_ne!(building.definition().id, old_id);
         assert_eq!(building.definition().category, ZoneCategory::Commercial);
         assert_eq!(building.definition().density, ZoneDensity::High);
-        assert_eq!(building.stage(), BuildingStage::Constructing { completes_at: 4 });
+        assert_eq!(
+            building.stage(),
+            BuildingStage::Constructing { completes_at: 4 }
+        );
         assert_eq!(state.pending_events(), &BTreeSet::from([(4, cell)]));
     }
 
@@ -764,5 +808,4 @@ mod tests {
 
         assert_eq!(run_sequence(), run_sequence());
     }
-
 }
