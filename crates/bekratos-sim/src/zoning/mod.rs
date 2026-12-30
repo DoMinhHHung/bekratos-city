@@ -216,7 +216,11 @@ fn process_zone_commands(
     mut state: ResMut<ZoningState>,
 ) {
     for command in commands.read().copied() {
-        let result = apply_zone_command(command, &roads, &mut state, &mut changed);
+        let mut changed_cells = Vec::new();
+        let result = apply_zone_command(command, &roads, &mut state, &mut changed_cells);
+        for cell in changed_cells {
+            changed.write(CellChanged(cell));
+        }
         results.write(ZoneCommandResult {
             command_id: command.id(),
             result,
