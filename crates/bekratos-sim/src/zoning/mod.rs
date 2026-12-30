@@ -589,62 +589,143 @@ mod tests {
         network.apply(plan).expect("test road should apply");
     }
 
-    // Independent test oracle: use floating-point point-to-segment and point-to-rectangle
-    // calculations rather than any production geometry helper.
+    // Independent exact oracle: use rational squared-distance identities and edge
+    // intersection checks. It deliberately does not call production geometry helpers.
+    fn oracle_orientation(a: WorldPos, b: WorldPos, c: WorldPos) -> i128 {
+        (i128::from(b.x) - i128::from(a.x)) * (i128::from(c.z) - i128::from(a.z))
+            - (i128::from(b.z) - i128::from(a.z)) * (i128::from(c.x) - i128::from(a.x))
+    }
+
+    fn oracle_on_segment(point: WorldPos, a: WorldPos, b: WorldPos) -> bool {
+        oracle_orientation(a, b, point) == 0
+            && point.x >= a.x.min(b.x)
+            && point.x <= a.x.max(b.x)
+            && point.z >= a.z.min(b.z)
+            && point.z <= a.z.max(b.z)
+    }
+
+    fn oracle_segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> bool {
+        let ab_c = oracle_orientation(a, b, c);
+        let ab_d = oracle_orientation(a, b, d);
+        let cd_a = oracle_orientation(c, d, a);
+        let cd_b = oracle_orientation(c, d, b);
+        (ab_c == 0 && oracle_on_segment(c, a, b))
+            || (ab_d == 0 && oracle_on_segment(d, a, b))
+            || (cd_a == 0 && oracle_on_segment(a, c, d))
+            || (cd_b == 0 && oracle_on_segment(b, c, d))
+            || ((ab_c < 0 && ab_d > 0 || ab_c > 0 && ab_d < 0)
+                && (cd_a < 0 && cd_b > 0 || cd_a > 0 && cd_b < 0))
+    }
+
+    fn oracle_point_segment_within_radius(
+        point: WorldPos,
+        start: WorldPos,
+        end: WorldPos,
+        radius: i64,
+    ) -> bool {
+        let vx = i128::from(end.x) - i128::from(start.x);
+        let vz = i128::from(end.z) - i128::from(start.z);
+        let wx = i128::from(point.x) - i128::from(start.x);
+        let wz = i128::from(point.z) - i128::from(start.z);
+        let length2 = vx * vx + vz * vz;
+        let radius2 = i128::from(radius) * i128::from(radius);
+        if length2 == 0 {
+            return wx * wx + wz * wz <= radius2;
+        }
+        let projection = wx * vx + wz * vz;
+        if projection <= 0 {
+            return wx * wx + wz * wz <= radius2;
+        }
+        if projection >= length2 {
+            let ex = i128::from(point.x) - i128::from(end.x);
+            let ez = i128::from(point.z) - i128::from(end.z);
+            return ex * ex + ez * ez <= radius2;
+        }
+
+        // For an interior projection, |w|² - dot(w,v)² / |v|² is the
+        // squared perpendicular distance. Cross multiplication keeps it exact.
+        (wx * wx + wz * wz) * length2 - projection * projection <= radius2 * length2
+    }
+
+    fn oracle_point_rectangle_within_radius(
+        point: WorldPos,
+        min_x: i128,
+        min_z: i128,
+        max_x: i128,
+        max_z: i128,
+        radius: i64,
+    ) -> bool {
+        let px = i128::from(point.x);
+        let pz = i128::from(point.z);
+        let dx = (min_x - px).max(0).max(px - max_x);
+        let dz = (min_z - pz).max(0).max(pz - max_z);
+        let r = i128::from(radius);
+        dx * dx + dz * dz <= r * r
+    }
+
+    fn oracle_segment_square_within_radius(
+        start: WorldPos,
+        end: WorldPos,
+        cell: CellId,
+        radius: i64,
+    ) -> bool {
+        let min_x = i128::from(cell.x) * i128::from(CELL_SIZE_MM);
+        let min_z = i128::from(cell.z) * i128::from(CELL_SIZE_MM);
+        let max_x = min_x + i128::from(CELL_SIZE_MM);
+        let max_z = min_z + i128::from(CELL_SIZE_MM);
+        let corners = [
+            WorldPos::new(min_x as i64, 0, min_z as i64),
+            WorldPos::new(max_x as i64, 0, min_z as i64),
+            WorldPos::new(max_x as i64, 0, max_z as i64),
+            WorldPos::new(min_x as i64, 0, max_z as i64),
+        ];
+        let inside = |point: WorldPos| {
+            i128::from(point.x) >= min_x
+                && i128::from(point.x) <= max_x
+                && i128::from(point.z) >= min_z
+                && i128::from(point.z) <= max_z
+        };
+        if inside(start) || inside(end) {
+            return true;
+        }
+        for index in 0..corners.len() {
+            if oracle_segments_intersect(
+                start,
+                end,
+                corners[index],
+                corners[(index + 1) % corners.len()],
+            ) {
+                return true;
+            }
+        }
+        if oracle_point_rectangle_within_radius(start, min_x, min_z, max_x, max_z, radius)
+            || oracle_point_rectangle_within_radius(end, min_x, min_z, max_x, max_z, radius)
+        {
+            return true;
+        }
+        corners.into_iter().any(|corner| {
+            oracle_point_segment_within_radius(corner, start, end, radius)
+        })
+    }
+
     fn oracle_can_zone(cell: CellId, roads: &RoadNetwork) -> bool {
         if !cell.is_within_world_bounds() {
             return false;
         }
-        let min_x = cell.x as f64 * CELL_SIZE_MM as f64;
-        let min_z = cell.z as f64 * CELL_SIZE_MM as f64;
-        let max_x = min_x + CELL_SIZE_MM as f64;
-        let max_z = min_z + CELL_SIZE_MM as f64;
-        let center_x = (min_x + max_x) * 0.5;
-        let center_z = (min_z + max_z) * 0.5;
+        let center = cell.center();
         let mut frontage = false;
-
         for segment in roads.segments() {
-            let a = roads.node(segment.start_node()).unwrap().position();
-            let b = roads.node(segment.end_node()).unwrap().position();
-            let ax = a.x as f64;
-            let az = a.z as f64;
-            let bx = b.x as f64;
-            let bz = b.z as f64;
-            let dx = bx - ax;
-            let dz = bz - az;
-            let len2 = dx * dx + dz * dz;
-            let distance2 = |px: f64, pz: f64| {
-                if len2 == 0.0 {
-                    return (px - ax) * (px - ax) + (pz - az) * (pz - az);
-                }
-                let t = (((px - ax) * dx + (pz - az) * dz) / len2).clamp(0.0, 1.0);
-                let qx = ax + t * dx;
-                let qz = az + t * dz;
-                (px - qx) * (px - qx) + (pz - qz) * (pz - qz)
-            };
-
-            let mut square_distance2 = f64::INFINITY;
-            for ix in 0..=8 {
-                for iz in 0..=8 {
-                    let px = min_x + (max_x - min_x) * ix as f64 / 8.0;
-                    let pz = min_z + (max_z - min_z) * iz as f64 / 8.0;
-                    square_distance2 = square_distance2.min(distance2(px, pz));
-                }
-            }
-            // Dense boundary sampling is independent of the production segment/rectangle test.
-            for step in 0..=128 {
-                let t = step as f64 / 128.0;
-                let px = ax + t * dx;
-                let pz = az + t * dz;
-                let qx = px.clamp(min_x, max_x);
-                let qz = pz.clamp(min_z, max_z);
-                square_distance2 =
-                    square_distance2.min((px - qx) * (px - qx) + (pz - qz) * (pz - qz));
-            }
-            if square_distance2 <= (ROAD_HALF_WIDTH_MM as f64).powi(2) {
+            let start = roads.node(segment.start_node()).unwrap().position();
+            let end = roads.node(segment.end_node()).unwrap().position();
+            if oracle_segment_square_within_radius(start, end, cell, ROAD_HALF_WIDTH_MM) {
                 return false;
             }
-            if distance2(center_x, center_z) <= (ZONE_FRONTAGE_RADIUS_MM as f64).powi(2) {
+            if oracle_point_segment_within_radius(
+                center,
+                start,
+                end,
+                ZONE_FRONTAGE_RADIUS_MM,
+            ) {
                 frontage = true;
             }
         }
