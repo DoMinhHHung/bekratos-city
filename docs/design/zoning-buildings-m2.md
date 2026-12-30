@@ -112,7 +112,7 @@ Outcome cell lists are sorted in ascending `CellId` order.
 - If a cell changes to a different zone, remove its existing building and its pending lifecycle
   event before storing the new zone.
 - If at least one cell changes, return the changed cells in sorted order.
-- If no cell changes, return `NoEligibleCells`.
+- If no cell changes, return `Err(ZoneCommandError::NoEligibleCells)`.
 - A rejected command leaves all zone/building state and event queues unchanged.
 
 ### 4.2 ClearZone
@@ -121,11 +121,14 @@ Outcome cell lists are sorted in ascending `CellId` order.
   eligibility.
 - Clearing a cell also removes its pending lifecycle event.
 - Return all cells whose zone or building state actually changed, sorted by `CellId`.
-- If nothing was present to clear, return `NothingToClear`.
+- If nothing was present to clear, return `Err(ZoneCommandError::NothingToClear)`.
 - A rejected command leaves all state unchanged.
 
-The command ID type and exact error/outcome enum spelling may follow existing crate conventions,
-but command correlation, one-result semantics, and the outcome behavior above are fixed.
+Successful mutations return `Ok(ZoneCommandOutcome::Set { changed_cells })` or
+`Ok(ZoneCommandOutcome::Cleared { changed_cells })`. No-op commands are errors:
+`ZoneCommandError::NoEligibleCells` and `ZoneCommandError::NothingToClear`; an oversized
+rectangle returns `ZoneCommandError::TooLarge`. Command correlation, one-result semantics, and
+these result distinctions are part of the public contract.
 
 ## 5. Command ordering and pause
 
