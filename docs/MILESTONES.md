@@ -114,7 +114,7 @@ Scope:
 - Zone categories and density/land-use policies.
 - Building definitions loaded from versioned data assets.
 - Placement, construction, occupancy, upgrade, and removal lifecycle.
-- Explicit interactions with roads and land ownership/frontage.
+- Explicit interactions with roads and frontage. Land ownership is explicitly deferred to M5.
 
 Acceptance criteria:
 - Asset validation rejects malformed or incompatible definitions.
