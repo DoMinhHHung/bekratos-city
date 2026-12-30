@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_app::{App, FixedUpdate, Plugin};
-use bevy_ecs::message::{Message, MessageReader, MessageWriter};
+use bevy_ecs::message::{Message, MessageReader, MessageWriter, Messages};
 use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 
@@ -190,7 +190,7 @@ pub(super) struct ZoningPlugin;
 impl Plugin for ZoningPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ZoningState>()
-            .add_message::<ZoneCommand>()
+            .init_resource::<Messages<ZoneCommand>>()
             .add_message::<ZoneCommandResult>()
             .add_message::<CellChanged>()
             .add_systems(
@@ -204,8 +204,18 @@ impl Plugin for ZoningPlugin {
                 process_zone_commands
                     .after(reconcile_road_zoning)
                     .in_set(SimulationSet::ApplyCommands),
+            )
+            .add_systems(
+                FixedUpdate,
+                update_zone_command_messages
+                    .after(process_zone_commands)
+                    .in_set(SimulationSet::ApplyCommands),
             );
     }
+}
+
+fn update_zone_command_messages(mut commands: ResMut<Messages<ZoneCommand>>) {
+    commands.update();
 }
 
 fn process_zone_commands(
