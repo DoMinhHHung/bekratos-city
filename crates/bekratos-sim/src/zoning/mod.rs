@@ -525,7 +525,7 @@ fn segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> boo
     if o3 == 0 && on_segment(a, c, d) {
         return true;
     }
-    if o4 == 0 && on_segment(b, a, d) {
+    if o4 == 0 && on_segment(b, c, d) {
         return true;
     }
     (o1 < 0 && o2 > 0 || o1 > 0 && o2 < 0) && (o3 < 0 && o4 > 0 || o3 > 0 && o4 < 0)
