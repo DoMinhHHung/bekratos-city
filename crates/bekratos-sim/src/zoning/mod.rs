@@ -296,9 +296,15 @@ fn reconcile_road_zoning(
     mut state: ResMut<ZoningState>,
     mut changed: MessageWriter<CellChanged>,
 ) {
+    for cell in reconcile_road_zoning_state(&roads, &mut state) {
+        changed.write(CellChanged(cell));
+    }
+}
+
+fn reconcile_road_zoning_state(roads: &RoadNetwork, state: &mut ZoningState) -> Vec<CellId> {
     let revision = roads.revision();
     if state.synced_revision == Some(revision) {
-        return;
+        return Vec::new();
     }
 
     let current = roads
@@ -338,14 +344,16 @@ fn reconcile_road_zoning(
         }
     }
 
+    let mut removed = Vec::new();
     for cell in candidates {
-        if !can_zone(cell, &roads) && state.zones.remove(&cell).is_some() {
-            changed.write(CellChanged(cell));
+        if !can_zone(cell, roads) && state.zones.remove(&cell).is_some() {
+            removed.push(cell);
         }
     }
 
     state.segment_snapshot = current;
     state.synced_revision = Some(revision);
+    removed
 }
 
 fn collect_zoned_candidates(
@@ -650,6 +658,36 @@ mod tests {
     }
 
     #[test]
+    fn road_build_and_removal_reconcile_existing_zones() {
+        let mut roads = RoadNetwork::default();
+        let cell = CellId::new(0, 2);
+        let mut state = ZoningState::default();
+        state.zones.insert(cell, Zone { category: ZoneCategory::Commercial, density: ZoneDensity::High });
+
+        build_road(&mut roads, 10, WorldPos::new(-40_000,0,0), WorldPos::new(40_000,0,0));
+        assert!(reconcile_road_zoning_state(&roads, &mut state).is_empty());
+        assert!(state.zones.contains_key(&cell));
+
+        build_road(&mut roads, 11, WorldPos::new(-40_000,0,16_000), WorldPos::new(40_000,0,16_000));
+        assert_eq!(reconcile_road_zoning_state(&roads, &mut state), vec![cell]);
+        assert!(!state.zones.contains_key(&cell));
+
+        let mut frontage_roads = RoadNetwork::default();
+        let mut frontage_state = ZoningState::default();
+        frontage_state.zones.insert(cell, Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low });
+        build_road(&mut frontage_roads, 12, WorldPos::new(-40_000,0,0), WorldPos::new(40_000,0,0));
+        assert!(reconcile_road_zoning_state(&frontage_roads, &mut frontage_state).is_empty());
+        let segment = frontage_roads.segments().next().unwrap().id();
+        let plan = frontage_roads.plan(RoadCommand::RemoveSegment {
+            id: RoadCommandId::new(13),
+            segment_id: segment,
+        }).unwrap();
+        frontage_roads.apply(plan).unwrap();
+        assert_eq!(reconcile_road_zoning_state(&frontage_roads, &mut frontage_state), vec![cell]);
+        assert!(frontage_state.zones.is_empty());
+    }
+
+    #[test]
     fn long_16_km_road_edit_reconciles_only_existing_zones() {
         let mut roads = RoadNetwork::default();
         let mut state = ZoningState::default();
@@ -657,19 +695,12 @@ mod tests {
             state.zones.insert(CellId::new(x, 2), Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low });
         }
         build_road(&mut roads, 7, WorldPos::new(-8_000_000,0,0), WorldPos::new(8_000_000,0,0));
-        let current = roads.segments().map(|segment| {
-            (segment.id(), (
-                roads.node(segment.start_node()).unwrap().position(),
-                roads.node(segment.end_node()).unwrap().position()
-            ))
-        }).collect::<BTreeMap<_,_>>();
-        let mut candidates = BTreeSet::new();
-        collect_zoned_candidates(&state.zones, WorldPos::new(-8_000_000,0,0), WorldPos::new(8_000_000,0,0), &mut candidates);
-        assert_eq!(candidates.len(), 2_000);
-        for cell in candidates {
+        let removed = reconcile_road_zoning_state(&roads, &mut state);
+        assert!(removed.is_empty());
+        assert_eq!(state.zones.len(), 2_000);
+        assert_eq!(state.segment_snapshot.len(), 1);
+        for cell in state.zones.keys().copied() {
             assert_eq!(can_zone(cell, &roads), oracle_can_zone(cell, &roads));
         }
-        assert_eq!(state.zones.len(), 2_000);
-        assert_eq!(current.len(), 1);
     }
 }
