@@ -34,7 +34,7 @@ impl CellId {
         }
     }
 
-    pub const fn is_within_world_bounds(self) -> bool {
+    pub fn is_within_world_bounds(self) -> bool {
         (-2_000..=1_999).contains(&self.x) && (-2_000..=1_999).contains(&self.z)
     }
 
@@ -228,7 +228,7 @@ fn apply_zone_command(
     command: ZoneCommand,
     roads: &RoadNetwork,
     state: &mut ZoningState,
-    changed: &mut MessageWriter<CellChanged>,
+    changed: &mut Vec<CellId>,
 ) -> Result<ZoneCommandOutcome, ZoneCommandError> {
     let (from, to) = match command {
         ZoneCommand::SetZone { from, to, .. } | ZoneCommand::ClearZone { from, to, .. } => {
@@ -259,7 +259,7 @@ fn apply_zone_command(
                     }
                     state.zones.insert(cell, zone);
                     changed_cells.push(cell);
-                    changed.write(CellChanged(cell));
+                    changed.push(cell);
                 }
             }
             if changed_cells.is_empty() {
@@ -274,7 +274,7 @@ fn apply_zone_command(
                     let cell = CellId::new(x, z);
                     if state.zones.remove(&cell).is_some() {
                         changed_cells.push(cell);
-                        changed.write(CellChanged(cell));
+                        changed.push(cell);
                     }
                 }
             }
@@ -578,25 +578,71 @@ mod tests {
         assert!(!can_zone(CellId::new(0, 0), &roads));
         assert!(can_zone(CellId::new(0, 2), &roads));
         assert!(!can_zone(CellId::new(0, 3), &roads));
-        assert!(!can_zone(CellId::new(0, -3), &roads));
+        assert!(can_zone(CellId::new(0, -3), &roads));
+        assert!(!can_zone(CellId::new(0, -4), &roads));
     }
 
     #[test]
     fn zone_commands_are_inclusive_and_enforce_1024_cell_limit_atomically() {
         let roads = RoadNetwork::default();
         let mut state = ZoningState::default();
-        let mut app = App::new();
-        app.add_message::<CellChanged>();
-        let mut writer = MessageWriter::default();
-        // The oversized request is rejected before any state mutation.
+        state.zones.insert(CellId::new(1, 1), Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low });
+        state.zones.insert(CellId::new(2, 2), Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low });
+        let mut changed = Vec::new();
         let result = apply_zone_command(
-            ZoneCommand::ClearZone { id: ZoneCommandId::new(1), from: CellId::new(0,0), to: CellId::new(32,32) },
+            ZoneCommand::ClearZone { id: ZoneCommandId::new(1), from: CellId::new(2, 2), to: CellId::new(1, 1) },
             &roads,
             &mut state,
-            &mut writer,
+            &mut changed,
         );
-        assert_eq!(result, Err(ZoneCommandError::TooLarge));
+        assert_eq!(result, Ok(ZoneCommandOutcome::Cleared { changed_cells: vec![CellId::new(1,1), CellId::new(2,2)] }));
+        assert_eq!(changed, vec![CellId::new(1,1), CellId::new(2,2)]);
         assert!(state.zones.is_empty());
+
+        let accepted = apply_zone_command(
+            ZoneCommand::ClearZone { id: ZoneCommandId::new(2), from: CellId::new(0,0), to: CellId::new(31,31) },
+            &roads,
+            &mut state,
+            &mut changed,
+        );
+        assert_eq!(accepted, Ok(ZoneCommandOutcome::NothingToClear));
+
+        let rejected = apply_zone_command(
+            ZoneCommand::ClearZone { id: ZoneCommandId::new(3), from: CellId::new(0,0), to: CellId::new(1024,0) },
+            &roads,
+            &mut state,
+            &mut changed,
+        );
+        assert_eq!(rejected, Err(ZoneCommandError::TooLarge));
+        assert!(state.zones.is_empty());
+    }
+
+    #[test]
+    fn exact_clearance_and_frontage_thresholds_use_closed_integer_boundaries() {
+        let cell = CellId::new(0, 2);
+        let mut roads = RoadNetwork::default();
+        build_road(&mut roads, 1, WorldPos::new(-40_000,0,14_000), WorldPos::new(40_000,0,14_000));
+        assert!(!can_zone(cell, &roads), "exactly 2,000 mm clearance must fail");
+
+        let mut roads = RoadNetwork::default();
+        build_road(&mut roads, 2, WorldPos::new(-40_000,0,13_999), WorldPos::new(40_000,0,13_999));
+        assert!(can_zone(cell, &roads), "2,001 mm clearance must pass");
+
+        let mut roads = RoadNetwork::default();
+        build_road(&mut roads, 3, WorldPos::new(-40_000,0,14_001), WorldPos::new(40_000,0,14_001));
+        assert!(!can_zone(cell, &roads), "1,999 mm clearance must fail");
+
+        let mut roads = RoadNetwork::default();
+        build_road(&mut roads, 4, WorldPos::new(-40_000,0,-4_000), WorldPos::new(40_000,0,-4_000));
+        assert!(can_zone(cell, &roads), "exactly 24,000 mm frontage must pass");
+
+        let mut roads = RoadNetwork::default();
+        build_road(&mut roads, 5, WorldPos::new(-40_000,0,-3_999), WorldPos::new(40_000,0,-3_999));
+        assert!(can_zone(cell, &roads), "23,999 mm frontage must pass");
+
+        let mut roads = RoadNetwork::default();
+        build_road(&mut roads, 6, WorldPos::new(-40_000,0,-4_001), WorldPos::new(40_000,0,-4_001));
+        assert!(!can_zone(cell, &roads), "24,001 mm frontage must fail");
     }
 
     #[test]
