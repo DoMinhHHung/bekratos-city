@@ -984,18 +984,28 @@ mod tests {
     #[test]
     fn incremental_sync_matches_independent_oracle_for_seeded_road_edits() {
         let mut roads = RoadNetwork::default();
+        build_road(
+            &mut roads,
+            99,
+            WorldPos::new(-200_000, 0, -120_000),
+            WorldPos::new(200_000, 0, -120_000),
+        );
         let mut state = ZoningState::default();
         for x in -8..=8 {
             for z in -16..=16 {
-                state.zones.insert(
-                    CellId::new(x, z),
-                    Zone {
-                        category: ZoneCategory::Residential,
-                        density: ZoneDensity::Low,
-                    },
-                );
+                let cell = CellId::new(x, z);
+                if oracle_can_zone(cell, &roads) {
+                    state.zones.insert(
+                        cell,
+                        Zone {
+                            category: ZoneCategory::Residential,
+                            density: ZoneDensity::Low,
+                        },
+                    );
+                }
             }
         }
+        reconcile_road_zoning_state(&roads, &mut state);
 
         let mut expected_zones = state.zones.keys().copied().collect::<BTreeSet<_>>();
         let mut lanes = [0_i64, 1, 2, 3, 4, 5];
