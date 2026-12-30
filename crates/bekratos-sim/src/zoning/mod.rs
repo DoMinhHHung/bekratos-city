@@ -716,6 +716,45 @@ mod tests {
     }
 
     #[test]
+    fn road_commands_are_applied_before_zone_commands_even_while_paused() {
+        use bevy_app::{App, FixedUpdate};
+        use bevy_ecs::message::Messages;
+        use crate::schedule::{SimulationClock, SimulationRunning};
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.world_mut().resource_mut::<SimulationRunning>().set_running(false);
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(70),
+            start: WorldPos::new(-40_000,0,0),
+            end: WorldPos::new(40_000,0,0),
+            road_type: RoadTypeId::new(1),
+        }).expect("road command message resource exists");
+        app.world_mut().write_message(ZoneCommand::SetZone {
+            id: ZoneCommandId::new(71),
+            from: CellId::new(0,2),
+            to: CellId::new(0,2),
+            category: ZoneCategory::Residential,
+            density: ZoneDensity::Low,
+        }).expect("zone command message resource exists");
+
+        app.world_mut().run_schedule(FixedUpdate);
+
+        assert_eq!(
+            app.world().resource::<ZoningState>().zone(CellId::new(0,2)),
+            Some(Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low })
+        );
+        let results = app.world().resource::<Messages<ZoneCommandResult>>();
+        let result = results.iter_current_update_messages().next().unwrap();
+        assert_eq!(result.command_id.get(), 71);
+        assert_eq!(
+            result.result,
+            Ok(ZoneCommandOutcome::Set { changed_cells: vec![CellId::new(0,2)] })
+        );
+        assert_eq!(app.world().resource::<SimulationClock>().tick(), 0);
+    }
+
+    #[test]
     fn road_build_and_removal_reconcile_existing_zones() {
         let mut roads = RoadNetwork::default();
         let cell = CellId::new(0, 2);
