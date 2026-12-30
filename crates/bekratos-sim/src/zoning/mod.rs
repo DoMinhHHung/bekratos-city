@@ -785,6 +785,67 @@ mod tests {
     }
 
     #[test]
+    fn incremental_sync_matches_independent_oracle_for_seeded_road_edits() {
+        let mut roads = RoadNetwork::default();
+        let mut state = ZoningState::default();
+        for x in -8..=8 {
+            for z in -16..=16 {
+                state.zones.insert(
+                    CellId::new(x, z),
+                    Zone {
+                        category: ZoneCategory::Residential,
+                        density: ZoneDensity::Low,
+                    },
+                );
+            }
+        }
+
+        let mut lanes = [0_i64, 1, 2, 3, 4, 5];
+        let mut seed = 0x5eed_u64;
+        for index in (1..lanes.len()).rev() {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let swap_index = (seed % (index as u64 + 1)) as usize;
+            lanes.swap(index, swap_index);
+        }
+
+        let mut created = Vec::new();
+        for (index, lane) in lanes.into_iter().enumerate() {
+            let z = (lane - 2) * 48_000;
+            build_road(
+                &mut roads,
+                100 + index as u64,
+                WorldPos::new(-200_000,0,z),
+                WorldPos::new(200_000,0,z),
+            );
+            created.push(roads.segments().last().unwrap().id());
+            reconcile_road_zoning_state(&roads, &mut state);
+            let expected = state
+                .zones
+                .keys()
+                .copied()
+                .filter(|cell| oracle_can_zone(*cell, &roads))
+                .collect::<Vec<_>>();
+            assert_eq!(state.zones.keys().copied().collect::<Vec<_>>(), expected);
+        }
+
+        for segment_id in created.into_iter().step_by(2) {
+            let plan = roads.plan(RoadCommand::RemoveSegment {
+                id: RoadCommandId::new(500 + segment_id.get()),
+                segment_id,
+            }).expect("seeded road removal should plan");
+            roads.apply(plan).expect("seeded road removal should apply");
+            reconcile_road_zoning_state(&roads, &mut state);
+            let expected = state
+                .zones
+                .keys()
+                .copied()
+                .filter(|cell| oracle_can_zone(*cell, &roads))
+                .collect::<Vec<_>>();
+            assert_eq!(state.zones.keys().copied().collect::<Vec<_>>(), expected);
+        }
+    }
+
+    #[test]
     fn long_16_km_road_edit_reconciles_only_existing_zones() {
         let mut roads = RoadNetwork::default();
         let mut state = ZoningState::default();
