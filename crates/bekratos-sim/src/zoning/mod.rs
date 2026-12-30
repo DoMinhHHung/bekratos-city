@@ -997,7 +997,7 @@ mod tests {
             }
         }
 
-        let all_zoned = state.zones.keys().copied().collect::<Vec<_>>();
+        let mut expected_zones = state.zones.keys().copied().collect::<BTreeSet<_>>();
         let mut lanes = [0_i64, 1, 2, 3, 4, 5];
         let mut seed = 0x5eed_u64;
         for index in (1..lanes.len()).rev() {
@@ -1019,12 +1019,11 @@ mod tests {
             );
             created.push(roads.segments().last().unwrap().id());
             reconcile_road_zoning_state(&roads, &mut state);
-            let expected = all_zoned
-                .iter()
-                .copied()
-                .filter(|cell| oracle_can_zone(*cell, &roads))
-                .collect::<Vec<_>>();
-            assert_eq!(state.zones.keys().copied().collect::<Vec<_>>(), expected);
+            expected_zones.retain(|cell| oracle_can_zone(*cell, &roads));
+            assert_eq!(
+                state.zones.keys().copied().collect::<BTreeSet<_>>(),
+                expected_zones
+            );
         }
 
         for segment_id in created.into_iter().step_by(2) {
@@ -1036,13 +1035,11 @@ mod tests {
                 .expect("seeded road removal should plan");
             roads.apply(plan).expect("seeded road removal should apply");
             reconcile_road_zoning_state(&roads, &mut state);
-            let expected = state
-                .zones
-                .keys()
-                .copied()
-                .filter(|cell| oracle_can_zone(*cell, &roads))
-                .collect::<Vec<_>>();
-            assert_eq!(state.zones.keys().copied().collect::<Vec<_>>(), expected);
+            expected_zones.retain(|cell| oracle_can_zone(*cell, &roads));
+            assert_eq!(
+                state.zones.keys().copied().collect::<BTreeSet<_>>(),
+                expected_zones
+            );
         }
     }
 
