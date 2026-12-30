@@ -525,4 +525,180 @@ mod tests {
         ).unwrap();
         assert_eq!(first.id, "a_first");
     }
+
+    fn lifecycle_app(with_catalog: bool, zone_count: i64) -> App {
+        use bevy_app::App;
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+        use crate::zoning::{ZoneCommand, ZoneCommandId};
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        if with_catalog {
+            app.insert_resource(test_catalog());
+        }
+        app.world_mut()
+            .write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(1),
+                start: WorldPos::new(-40_000, 0, 0),
+                end: WorldPos::new(40_000, 0, 0),
+                road_type: RoadTypeId::new(1),
+            })
+            .expect("road command message resource exists");
+        app.world_mut()
+            .write_message(ZoneCommand::SetZone {
+                id: ZoneCommandId::new(2),
+                from: CellId::new(0, 2),
+                to: CellId::new(zone_count - 1, 2),
+                category: ZoneCategory::Residential,
+                density: ZoneDensity::Low,
+            })
+            .expect("zone command message resource exists");
+        app
+    }
+
+    fn tick(app: &mut bevy_app::App) {
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+
+    #[test]
+    fn construction_and_upgrade_transitions_happen_on_exact_ticks() {
+        let mut app = lifecycle_app(true, 1);
+        let cell = CellId::new(0, 2);
+
+        tick(&mut app);
+        let state = app.world().resource::<BuildingState>();
+        assert_eq!(
+            state.building(cell).unwrap().stage(),
+            BuildingStage::Constructing { completes_at: 3 }
+        );
+        assert_eq!(state.pending_events(), &BTreeSet::from([(3, cell)]));
+
+        tick(&mut app);
+        assert!(matches!(
+            app.world().resource::<BuildingState>().building(cell).unwrap().stage(),
+            BuildingStage::Constructing { completes_at: 3 }
+        ));
+
+        tick(&mut app);
+        let state = app.world().resource::<BuildingState>();
+        assert_eq!(state.building(cell).unwrap().stage(), BuildingStage::Occupied);
+        assert_eq!(state.pending_events(), &BTreeSet::from([(6, cell)]));
+
+        tick(&mut app);
+        tick(&mut app);
+        tick(&mut app);
+        let state = app.world().resource::<BuildingState>();
+        assert_eq!(
+            state.building(cell).unwrap().stage(),
+            BuildingStage::Constructing { completes_at: 8 }
+        );
+        assert_eq!(state.building(cell).unwrap().level(), 2);
+
+        tick(&mut app);
+        tick(&mut app);
+        let state = app.world().resource::<BuildingState>();
+        assert_eq!(state.building(cell).unwrap().stage(), BuildingStage::Occupied);
+        assert!(state.pending_events().is_empty());
+    }
+
+    #[test]
+    fn missing_catalog_is_a_safe_noop_and_does_not_panic() {
+        let mut app = lifecycle_app(false, 1);
+        let cell = CellId::new(0, 2);
+        tick(&mut app);
+
+        let state = app.world().resource::<BuildingState>();
+        assert!(state.buildings().is_empty());
+        assert!(state.pending_events().is_empty());
+        assert!(state.empty_zoned_cells().contains(&cell));
+
+        app.insert_resource(test_catalog());
+        tick(&mut app);
+        assert!(app.world().resource::<BuildingState>().building(cell).is_some());
+    }
+
+    #[test]
+    fn pause_freezes_building_progress_but_zone_commands_still_apply() {
+        use crate::schedule::{SimulationClock, SimulationRunning};
+        let mut app = lifecycle_app(true, 1);
+        let cell = CellId::new(0, 2);
+        app.world_mut()
+            .resource_mut::<SimulationRunning>()
+            .set_running(false);
+        tick(&mut app);
+
+        assert_eq!(app.world().resource::<SimulationClock>().tick(), 0);
+        let state = app.world().resource::<BuildingState>();
+        assert!(state.buildings().is_empty());
+        assert!(state.empty_zoned_cells().contains(&cell));
+
+        app.world_mut()
+            .resource_mut::<SimulationRunning>()
+            .set_running(true);
+        tick(&mut app);
+        assert_eq!(app.world().resource::<SimulationClock>().tick(), 1);
+        assert!(app.world().resource::<BuildingState>().building(cell).is_some());
+    }
+
+    #[test]
+    fn clearing_a_constructing_cell_removes_its_building_and_pending_event() {
+        use crate::schedule::SimulationRunning;
+        use crate::zoning::{ZoneCommand, ZoneCommandId};
+
+        let mut app = lifecycle_app(true, 1);
+        let cell = CellId::new(0, 2);
+        tick(&mut app);
+        assert!(app.world().resource::<BuildingState>().building(cell).is_some());
+
+        app.world_mut()
+            .resource_mut::<SimulationRunning>()
+            .set_running(false);
+        app.world_mut()
+            .write_message(ZoneCommand::ClearZone {
+                id: ZoneCommandId::new(3),
+                from: cell,
+                to: cell,
+            })
+            .expect("zone command message resource exists");
+        tick(&mut app);
+
+        let state = app.world().resource::<BuildingState>();
+        assert!(state.building(cell).is_none());
+        assert!(state.pending_events().is_empty());
+        assert!(state.empty_zoned_cells().is_empty());
+        assert!(app.world().resource::<ZoningState>().zone(cell).is_none());
+    }
+
+    #[test]
+    fn only_four_new_buildings_start_per_tick_in_cell_order() {
+        let mut app = lifecycle_app(true, 5);
+        tick(&mut app);
+        let state = app.world().resource::<BuildingState>();
+        assert_eq!(state.buildings().len(), 4);
+        assert_eq!(
+            state.buildings().keys().copied().collect::<Vec<_>>(),
+            (0..4).map(|x| CellId::new(x, 2)).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            state.empty_zoned_cells(),
+            &BTreeSet::from([CellId::new(4, 2)])
+        );
+
+        tick(&mut app);
+        assert_eq!(app.world().resource::<BuildingState>().buildings().len(), 5);
+    }
+
+    #[test]
+    fn identical_command_sequences_produce_identical_building_state() {
+        fn run_sequence() -> BuildingState {
+            let mut app = lifecycle_app(true, 5);
+            for _ in 0..9 {
+                tick(&mut app);
+            }
+            app.world().resource::<BuildingState>().clone()
+        }
+
+        assert_eq!(run_sequence(), run_sequence());
+    }
+
 }
