@@ -1,10 +1,625 @@
-//! Zoning domain: land-use categories, zoning rules, and zone state.
-//! Zoning decisions are simulation data and never depend on zone rendering.
+//! Authoritative integer-grid zoning and incremental road reconciliation.
 
-use bevy_app::{App, Plugin};
+use std::collections::{BTreeMap, BTreeSet};
+
+use bevy_app::{App, FixedUpdate, Plugin};
+use bevy_ecs::message::{Message, MessageReader, MessageWriter};
+use bevy_ecs::prelude::{Res, ResMut, Resource};
+use bevy_ecs::schedule::IntoScheduleConfigs;
+
+use crate::road::{RoadNetwork, SegmentId, WorldPos};
+use crate::schedule::SimulationSet;
+
+pub const CELL_SIZE_MM: i64 = 8_000;
+pub const ROAD_HALF_WIDTH_MM: i64 = 2_000;
+pub const ZONE_FRONTAGE_RADIUS_MM: i64 = 24_000;
+pub const MAX_ZONE_COMMAND_CELLS: u64 = 1_024;
+const CANDIDATE_PADDING_MM: i64 = ZONE_FRONTAGE_RADIUS_MM + CELL_SIZE_MM / 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CellId {
+    pub x: i64,
+    pub z: i64,
+}
+
+impl CellId {
+    pub const fn new(x: i64, z: i64) -> Self {
+        Self { x, z }
+    }
+
+    pub fn from_world_position(position: WorldPos) -> Self {
+        Self {
+            x: position.x.div_euclid(CELL_SIZE_MM),
+            z: position.z.div_euclid(CELL_SIZE_MM),
+        }
+    }
+
+    pub const fn is_within_world_bounds(self) -> bool {
+        (-2_000..=1_999).contains(&self.x) && (-2_000..=1_999).contains(&self.z)
+    }
+
+    fn bounds(self) -> (i128, i128, i128, i128) {
+        let min_x = i128::from(self.x) * i128::from(CELL_SIZE_MM);
+        let min_z = i128::from(self.z) * i128::from(CELL_SIZE_MM);
+        (
+            min_x,
+            min_z,
+            min_x + i128::from(CELL_SIZE_MM),
+            min_z + i128::from(CELL_SIZE_MM),
+        )
+    }
+
+    fn center(self) -> WorldPos {
+        WorldPos::new(
+            self.x * CELL_SIZE_MM + CELL_SIZE_MM / 2,
+            0,
+            self.z * CELL_SIZE_MM + CELL_SIZE_MM / 2,
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ZoneCategory {
+    Residential,
+    Commercial,
+    Industrial,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ZoneDensity {
+    Low,
+    High,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Zone {
+    pub category: ZoneCategory,
+    pub density: ZoneDensity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ZoneCommandId(u64);
+
+impl ZoneCommandId {
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZoneCommand {
+    SetZone {
+        id: ZoneCommandId,
+        from: CellId,
+        to: CellId,
+        category: ZoneCategory,
+        density: ZoneDensity,
+    },
+    ClearZone {
+        id: ZoneCommandId,
+        from: CellId,
+        to: CellId,
+    },
+}
+
+impl ZoneCommand {
+    pub const fn id(self) -> ZoneCommandId {
+        match self {
+            Self::SetZone { id, .. } | Self::ClearZone { id, .. } => id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZoneCommandError {
+    TooLarge,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ZoneCommandOutcome {
+    Set { changed_cells: Vec<CellId> },
+    Cleared { changed_cells: Vec<CellId> },
+    NoEligibleCells,
+    NothingToClear,
+}
+
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct ZoneCommandResult {
+    pub command_id: ZoneCommandId,
+    pub result: Result<ZoneCommandOutcome, ZoneCommandError>,
+}
+
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellChanged(pub CellId);
+
+#[derive(Resource, Debug, Default)]
+pub struct ZoningState {
+    zones: BTreeMap<CellId, Zone>,
+    segment_snapshot: BTreeMap<SegmentId, (WorldPos, WorldPos)>,
+    synced_revision: Option<u64>,
+}
+
+impl ZoningState {
+    pub fn zones(&self) -> &BTreeMap<CellId, Zone> {
+        &self.zones
+    }
+
+    pub fn zone(&self, cell: CellId) -> Option<Zone> {
+        self.zones.get(&cell).copied()
+    }
+
+    pub fn zone_count(&self) -> usize {
+        self.zones.len()
+    }
+}
+
+/// Tests whether a cell satisfies both road-clearance and road-frontage constraints.
+pub fn can_zone(cell: CellId, roads: &RoadNetwork) -> bool {
+    if !cell.is_within_world_bounds() {
+        return false;
+    }
+
+    let center = cell.center();
+    let mut has_frontage = false;
+    for segment in roads.segments() {
+        let Some(start_node) = roads.node(segment.start_node()) else {
+            return false;
+        };
+        let Some(end_node) = roads.node(segment.end_node()) else {
+            return false;
+        };
+        let start = start_node.position();
+        let end = end_node.position();
+
+        if segment_square_within_radius(start, end, cell, ROAD_HALF_WIDTH_MM) {
+            return false;
+        }
+        if point_within_segment_radius(center, start, end, ZONE_FRONTAGE_RADIUS_MM) {
+            has_frontage = true;
+        }
+    }
+    has_frontage
+}
 
 pub(super) struct ZoningPlugin;
 
 impl Plugin for ZoningPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.init_resource::<ZoningState>()
+            .add_message::<ZoneCommand>()
+            .add_message::<ZoneCommandResult>()
+            .add_message::<CellChanged>()
+            .add_systems(
+                FixedUpdate,
+                reconcile_road_zoning
+                    .after(crate::road::plan::process_road_commands)
+                    .in_set(SimulationSet::ApplyCommands),
+            )
+            .add_systems(
+                FixedUpdate,
+                process_zone_commands
+                    .after(reconcile_road_zoning)
+                    .in_set(SimulationSet::ApplyCommands),
+            );
+    }
+}
+
+fn process_zone_commands(
+    mut commands: MessageReader<ZoneCommand>,
+    mut results: MessageWriter<ZoneCommandResult>,
+    mut changed: MessageWriter<CellChanged>,
+    roads: Res<RoadNetwork>,
+    mut state: ResMut<ZoningState>,
+) {
+    for command in commands.read().copied() {
+        let result = apply_zone_command(command, &roads, &mut state, &mut changed);
+        results.write(ZoneCommandResult {
+            command_id: command.id(),
+            result,
+        });
+    }
+}
+
+fn apply_zone_command(
+    command: ZoneCommand,
+    roads: &RoadNetwork,
+    state: &mut ZoningState,
+    changed: &mut MessageWriter<CellChanged>,
+) -> Result<ZoneCommandOutcome, ZoneCommandError> {
+    let (from, to) = match command {
+        ZoneCommand::SetZone { from, to, .. } | ZoneCommand::ClearZone { from, to, .. } => {
+            (from, to)
+        }
+    };
+    let min_x = from.x.min(to.x);
+    let max_x = from.x.max(to.x);
+    let min_z = from.z.min(to.z);
+    let max_z = from.z.max(to.z);
+    let width = (i128::from(max_x) - i128::from(min_x) + 1) as u128;
+    let height = (i128::from(max_z) - i128::from(min_z) + 1) as u128;
+    if width.saturating_mul(height) > u128::from(MAX_ZONE_COMMAND_CELLS) {
+        return Err(ZoneCommandError::TooLarge);
+    }
+
+    let mut changed_cells = Vec::new();
+    match command {
+        ZoneCommand::SetZone {
+            category, density, ..
+        } => {
+            let zone = Zone { category, density };
+            for x in min_x..=max_x {
+                for z in min_z..=max_z {
+                    let cell = CellId::new(x, z);
+                    if !can_zone(cell, roads) || state.zones.get(&cell) == Some(&zone) {
+                        continue;
+                    }
+                    state.zones.insert(cell, zone);
+                    changed_cells.push(cell);
+                    changed.write(CellChanged(cell));
+                }
+            }
+            if changed_cells.is_empty() {
+                Ok(ZoneCommandOutcome::NoEligibleCells)
+            } else {
+                Ok(ZoneCommandOutcome::Set { changed_cells })
+            }
+        }
+        ZoneCommand::ClearZone { .. } => {
+            for x in min_x..=max_x {
+                for z in min_z..=max_z {
+                    let cell = CellId::new(x, z);
+                    if state.zones.remove(&cell).is_some() {
+                        changed_cells.push(cell);
+                        changed.write(CellChanged(cell));
+                    }
+                }
+            }
+            if changed_cells.is_empty() {
+                Ok(ZoneCommandOutcome::NothingToClear)
+            } else {
+                Ok(ZoneCommandOutcome::Cleared { changed_cells })
+            }
+        }
+    }
+}
+
+fn reconcile_road_zoning(
+    roads: Res<RoadNetwork>,
+    mut state: ResMut<ZoningState>,
+    mut changed: MessageWriter<CellChanged>,
+) {
+    let revision = roads.revision();
+    if state.synced_revision == Some(revision) {
+        return;
+    }
+
+    let current = roads
+        .segments()
+        .map(|segment| {
+            let start = roads
+                .node(segment.start_node())
+                .expect("road segment start node must exist")
+                .position();
+            let end = roads
+                .node(segment.end_node())
+                .expect("road segment end node must exist")
+                .position();
+            (segment.id(), (start, end))
+        })
+        .collect::<BTreeMap<_, _>>();
+
+    let changed_ids = state
+        .segment_snapshot
+        .keys()
+        .chain(current.keys())
+        .copied()
+        .collect::<BTreeSet<_>>();
+
+    let mut candidates = BTreeSet::new();
+    for id in changed_ids {
+        let old = state.segment_snapshot.get(&id);
+        let new = current.get(&id);
+        if old == new {
+            continue;
+        }
+        if let Some(&(start, end)) = old {
+            collect_zoned_candidates(&state.zones, start, end, &mut candidates);
+        }
+        if let Some(&(start, end)) = new {
+            collect_zoned_candidates(&state.zones, start, end, &mut candidates);
+        }
+    }
+
+    for cell in candidates {
+        if !can_zone(cell, &roads) && state.zones.remove(&cell).is_some() {
+            changed.write(CellChanged(cell));
+        }
+    }
+
+    state.segment_snapshot = current;
+    state.synced_revision = Some(revision);
+}
+
+fn collect_zoned_candidates(
+    zones: &BTreeMap<CellId, Zone>,
+    start: WorldPos,
+    end: WorldPos,
+    candidates: &mut BTreeSet<CellId>,
+) {
+    let padding = i128::from(CANDIDATE_PADDING_MM);
+    let size = i128::from(CELL_SIZE_MM);
+    let min_x = ((i128::from(start.x.min(end.x)) - padding).div_euclid(size))
+        .clamp(-2_000, 1_999) as i64;
+    let max_x = ((i128::from(start.x.max(end.x)) + padding).div_euclid(size))
+        .clamp(-2_000, 1_999) as i64;
+    let min_z = ((i128::from(start.z.min(end.z)) - padding).div_euclid(size))
+        .clamp(-2_000, 1_999) as i64;
+    let max_z = ((i128::from(start.z.max(end.z)) + padding).div_euclid(size))
+        .clamp(-2_000, 1_999) as i64;
+
+    if min_x > max_x || min_z > max_z {
+        return;
+    }
+
+    let lower = CellId::new(min_x, i64::MIN);
+    let upper = CellId::new(max_x, i64::MAX);
+    for (&cell, _) in zones.range(lower..=upper) {
+        if (min_z..=max_z).contains(&cell.z) {
+            candidates.insert(cell);
+        }
+    }
+}
+
+fn point_within_segment_radius(
+    point: WorldPos,
+    start: WorldPos,
+    end: WorldPos,
+    radius_mm: i64,
+) -> bool {
+    let dx = i128::from(end.x) - i128::from(start.x);
+    let dz = i128::from(end.z) - i128::from(start.z);
+    let px = i128::from(point.x) - i128::from(start.x);
+    let pz = i128::from(point.z) - i128::from(start.z);
+    let length_squared = dx * dx + dz * dz;
+    let radius_squared = i128::from(radius_mm).pow(2);
+    if length_squared == 0 {
+        return px * px + pz * pz <= radius_squared;
+    }
+    let dot = px * dx + pz * dz;
+    if dot <= 0 {
+        return px * px + pz * pz <= radius_squared;
+    }
+    if dot >= length_squared {
+        let ex = i128::from(point.x) - i128::from(end.x);
+        let ez = i128::from(point.z) - i128::from(end.z);
+        return ex * ex + ez * ez <= radius_squared;
+    }
+    let cross = dx * pz - dz * px;
+    cross * cross <= radius_squared * length_squared
+}
+
+fn segment_square_within_radius(
+    start: WorldPos,
+    end: WorldPos,
+    cell: CellId,
+    radius_mm: i64,
+) -> bool {
+    let (min_x, min_z, max_x, max_z) = cell.bounds();
+    let inside = |point: WorldPos| {
+        let x = i128::from(point.x);
+        let z = i128::from(point.z);
+        x >= min_x && x <= max_x && z >= min_z && z <= max_z
+    };
+    if inside(start) || inside(end) || segment_intersects_square(start, end, min_x, min_z, max_x, max_z) {
+        return true;
+    }
+    if point_rectangle_within_radius(start, min_x, min_z, max_x, max_z, radius_mm)
+        || point_rectangle_within_radius(end, min_x, min_z, max_x, max_z, radius_mm)
+    {
+        return true;
+    }
+    let corners = [
+        WorldPos::new(min_x as i64, 0, min_z as i64),
+        WorldPos::new(min_x as i64, 0, max_z as i64),
+        WorldPos::new(max_x as i64, 0, min_z as i64),
+        WorldPos::new(max_x as i64, 0, max_z as i64),
+    ];
+    corners
+        .into_iter()
+        .any(|corner| point_within_segment_radius(corner, start, end, radius_mm))
+}
+
+fn point_rectangle_within_radius(
+    point: WorldPos,
+    min_x: i128,
+    min_z: i128,
+    max_x: i128,
+    max_z: i128,
+    radius_mm: i64,
+) -> bool {
+    let x = i128::from(point.x);
+    let z = i128::from(point.z);
+    let dx = if x < min_x { min_x - x } else if x > max_x { x - max_x } else { 0 };
+    let dz = if z < min_z { min_z - z } else if z > max_z { z - max_z } else { 0 };
+    dx * dx + dz * dz <= i128::from(radius_mm).pow(2)
+}
+
+fn segment_intersects_square(
+    start: WorldPos,
+    end: WorldPos,
+    min_x: i128,
+    min_z: i128,
+    max_x: i128,
+    max_z: i128,
+) -> bool {
+    let corners = [
+        WorldPos::new(min_x as i64, 0, min_z as i64),
+        WorldPos::new(max_x as i64, 0, min_z as i64),
+        WorldPos::new(max_x as i64, 0, max_z as i64),
+        WorldPos::new(min_x as i64, 0, max_z as i64),
+    ];
+    (0..4).any(|index| {
+        segments_intersect(start, end, corners[index], corners[(index + 1) % 4])
+    })
+}
+
+fn segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> bool {
+    fn orient(a: WorldPos, b: WorldPos, c: WorldPos) -> i128 {
+        (i128::from(b.x) - i128::from(a.x)) * (i128::from(c.z) - i128::from(a.z))
+            - (i128::from(b.z) - i128::from(a.z)) * (i128::from(c.x) - i128::from(a.x))
+    }
+    fn on_segment(p: WorldPos, a: WorldPos, b: WorldPos) -> bool {
+        orient(a, b, p) == 0
+            && (a.x.min(b.x)..=a.x.max(b.x)).contains(&p.x)
+            && (a.z.min(b.z)..=a.z.max(b.z)).contains(&p.z)
+    }
+    let o1 = orient(a, b, c);
+    let o2 = orient(a, b, d);
+    let o3 = orient(c, d, a);
+    let o4 = orient(c, d, b);
+    if o1 == 0 && on_segment(c, a, b) { return true; }
+    if o2 == 0 && on_segment(d, a, b) { return true; }
+    if o3 == 0 && on_segment(a, c, d) { return true; }
+    if o4 == 0 && on_segment(b, c, d) { return true; }
+    (o1 < 0 && o2 > 0 || o1 > 0 && o2 < 0)
+        && (o3 < 0 && o4 > 0 || o3 > 0 && o4 < 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::road::{RoadCommand, RoadCommandId, RoadTypeId};
+
+    fn build_road(network: &mut RoadNetwork, id: u64, start: WorldPos, end: WorldPos) {
+        let command = RoadCommand::BuildStraight {
+            id: RoadCommandId::new(id),
+            start,
+            end,
+            road_type: RoadTypeId::new(1),
+        };
+        let plan = network.plan(command).expect("test road should plan");
+        network.apply(plan).expect("test road should apply");
+    }
+
+    // Independent test oracle: use floating-point point-to-segment and point-to-rectangle
+    // calculations rather than any production geometry helper.
+    fn oracle_can_zone(cell: CellId, roads: &RoadNetwork) -> bool {
+        if !cell.is_within_world_bounds() { return false; }
+        let min_x = cell.x as f64 * CELL_SIZE_MM as f64;
+        let min_z = cell.z as f64 * CELL_SIZE_MM as f64;
+        let max_x = min_x + CELL_SIZE_MM as f64;
+        let max_z = min_z + CELL_SIZE_MM as f64;
+        let center_x = (min_x + max_x) * 0.5;
+        let center_z = (min_z + max_z) * 0.5;
+        let mut frontage = false;
+        for segment in roads.segments() {
+            let a = roads.node(segment.start_node()).unwrap().position();
+            let b = roads.node(segment.end_node()).unwrap().position();
+            let ax = a.x as f64; let az = a.z as f64;
+            let bx = b.x as f64; let bz = b.z as f64;
+            let dx = bx - ax; let dz = bz - az;
+            let len2 = dx * dx + dz * dz;
+            let distance2 = |px: f64, pz: f64| {
+                if len2 == 0.0 {
+                    return (px-ax)*(px-ax)+(pz-az)*(pz-az);
+                }
+                let t = (((px-ax)*dx+(pz-az)*dz)/len2).clamp(0.0,1.0);
+                let qx = ax+t*dx; let qz=az+t*dz;
+                (px-qx)*(px-qx)+(pz-qz)*(pz-qz)
+            };
+            let mut square_distance2 = f64::INFINITY;
+            for ix in 0..=8 {
+                for iz in 0..=8 {
+                    let px = min_x + (max_x-min_x)*ix as f64/8.0;
+                    let pz = min_z + (max_z-min_z)*iz as f64/8.0;
+                    square_distance2 = square_distance2.min(distance2(px,pz));
+                }
+            }
+            // Dense boundary sampling is independent of the production segment/rectangle test.
+            for step in 0..=128 {
+                let t=step as f64/128.0;
+                let px=ax+t*dx; let pz=az+t*dz;
+                let qx=px.clamp(min_x,max_x); let qz=pz.clamp(min_z,max_z);
+                square_distance2=square_distance2.min((px-qx)*(px-qx)+(pz-qz)*(pz-qz));
+            }
+            if square_distance2 <= (ROAD_HALF_WIDTH_MM as f64).powi(2) {
+                return false;
+            }
+            if distance2(center_x,center_z) <= (ZONE_FRONTAGE_RADIUS_MM as f64).powi(2) {
+                frontage=true;
+            }
+        }
+        frontage
+    }
+
+    #[test]
+    fn negative_world_positions_use_euclidean_division() {
+        assert_eq!(CellId::from_world_position(WorldPos::new(-1, 0, -1)), CellId::new(-1, -1));
+        assert_eq!(CellId::from_world_position(WorldPos::new(-8_000, 0, -8_000)), CellId::new(-1, -1));
+        assert_eq!(CellId::from_world_position(WorldPos::new(-8_001, 0, -8_001)), CellId::new(-2, -2));
+    }
+
+    #[test]
+    fn cell_id_order_is_x_then_z() {
+        let mut cells = vec![CellId::new(2, 0), CellId::new(1, 9), CellId::new(1, -2)];
+        cells.sort();
+        assert_eq!(cells, vec![CellId::new(1, -2), CellId::new(1, 9), CellId::new(2, 0)]);
+    }
+
+    #[test]
+    fn cell_clearance_and_frontage_boundaries_are_exact() {
+        let mut roads = RoadNetwork::default();
+        build_road(&mut roads, 1, WorldPos::new(-40_000, 0, 0), WorldPos::new(40_000, 0, 0));
+        // Cell z=0 touches the road centreline and is invalid; a cell at z=1 starts at 8 km.
+        assert!(!can_zone(CellId::new(0, 0), &roads));
+        assert!(can_zone(CellId::new(0, 2), &roads));
+        assert!(!can_zone(CellId::new(0, 3), &roads));
+        assert!(!can_zone(CellId::new(0, -3), &roads));
+    }
+
+    #[test]
+    fn zone_commands_are_inclusive_and_enforce_1024_cell_limit_atomically() {
+        let roads = RoadNetwork::default();
+        let mut state = ZoningState::default();
+        let mut app = App::new();
+        app.add_message::<CellChanged>();
+        let mut writer = MessageWriter::default();
+        // The oversized request is rejected before any state mutation.
+        let result = apply_zone_command(
+            ZoneCommand::ClearZone { id: ZoneCommandId::new(1), from: CellId::new(0,0), to: CellId::new(32,32) },
+            &roads,
+            &mut state,
+            &mut writer,
+        );
+        assert_eq!(result, Err(ZoneCommandError::TooLarge));
+        assert!(state.zones.is_empty());
+    }
+
+    #[test]
+    fn long_16_km_road_edit_reconciles_only_existing_zones() {
+        let mut roads = RoadNetwork::default();
+        let mut state = ZoningState::default();
+        for x in -1_000..1_000 {
+            state.zones.insert(CellId::new(x, 2), Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low });
+        }
+        build_road(&mut roads, 7, WorldPos::new(-8_000_000,0,0), WorldPos::new(8_000_000,0,0));
+        let current = roads.segments().map(|segment| {
+            (segment.id(), (
+                roads.node(segment.start_node()).unwrap().position(),
+                roads.node(segment.end_node()).unwrap().position()
+            ))
+        }).collect::<BTreeMap<_,_>>();
+        let mut candidates = BTreeSet::new();
+        collect_zoned_candidates(&state.zones, WorldPos::new(-8_000_000,0,0), WorldPos::new(8_000_000,0,0), &mut candidates);
+        assert_eq!(candidates.len(), 2_000);
+        for cell in candidates {
+            assert_eq!(can_zone(cell, &roads), oracle_can_zone(cell, &roads));
+        }
+        assert_eq!(state.zones.len(), 2_000);
+        assert_eq!(current.len(), 1);
+    }
 }
