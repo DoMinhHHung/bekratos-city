@@ -6,6 +6,7 @@ use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::message::{Message, MessageReader, MessageWriter, Messages};
 use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
+use serde::Deserialize;
 
 use crate::road::{RoadNetwork, SegmentId, WorldPos};
 use crate::schedule::SimulationSet;
@@ -58,14 +59,16 @@ impl CellId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ZoneCategory {
     Residential,
     Commercial,
     Industrial,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ZoneDensity {
     Low,
     High,
