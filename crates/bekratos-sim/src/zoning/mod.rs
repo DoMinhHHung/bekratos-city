@@ -533,8 +533,12 @@ fn segments_intersect(a: WorldPos, b: WorldPos, c: WorldPos, d: WorldPos) -> boo
 
 #[cfg(test)]
 mod tests {
+    use bevy_app::{App, FixedUpdate};
+    use bevy_ecs::message::Messages;
+
     use super::*;
     use crate::road::{RoadCommand, RoadCommandId, RoadTypeId};
+    use crate::schedule::{SimulationClock, SimulationRunning};
 
     fn build_road(network: &mut RoadNetwork, id: u64, start: WorldPos, end: WorldPos) {
         let command = RoadCommand::BuildStraight {
@@ -560,6 +564,7 @@ mod tests {
         let center_x = (min_x + max_x) * 0.5;
         let center_z = (min_z + max_z) * 0.5;
         let mut frontage = false;
+
         for segment in roads.segments() {
             let a = roads.node(segment.start_node()).unwrap().position();
             let b = roads.node(segment.end_node()).unwrap().position();
@@ -579,6 +584,7 @@ mod tests {
                 let qz = az + t * dz;
                 (px - qx) * (px - qx) + (pz - qz) * (pz - qz)
             };
+
             let mut square_distance2 = f64::INFINITY;
             for ix in 0..=8 {
                 for iz in 0..=8 {
@@ -609,23 +615,39 @@ mod tests {
 
     #[test]
     fn negative_world_positions_use_euclidean_division() {
-        assert_eq!(CellId::from_world_position(WorldPos::new(-1, 0, -1)), CellId::new(-1, -1));
-        assert_eq!(CellId::from_world_position(WorldPos::new(-8_000, 0, -8_000)), CellId::new(-1, -1));
-        assert_eq!(CellId::from_world_position(WorldPos::new(-8_001, 0, -8_001)), CellId::new(-2, -2));
+        assert_eq!(
+            CellId::from_world_position(WorldPos::new(-1, 0, -1)),
+            CellId::new(-1, -1)
+        );
+        assert_eq!(
+            CellId::from_world_position(WorldPos::new(-8_000, 0, -8_000)),
+            CellId::new(-1, -1)
+        );
+        assert_eq!(
+            CellId::from_world_position(WorldPos::new(-8_001, 0, -8_001)),
+            CellId::new(-2, -2)
+        );
     }
 
     #[test]
     fn cell_id_order_is_x_then_z() {
         let mut cells = vec![CellId::new(2, 0), CellId::new(1, 9), CellId::new(1, -2)];
         cells.sort();
-        assert_eq!(cells, vec![CellId::new(1, -2), CellId::new(1, 9), CellId::new(2, 0)]);
+        assert_eq!(
+            cells,
+            vec![CellId::new(1, -2), CellId::new(1, 9), CellId::new(2, 0)]
+        );
     }
 
     #[test]
     fn cell_clearance_and_frontage_boundaries_are_exact() {
         let mut roads = RoadNetwork::default();
-        build_road(&mut roads, 1, WorldPos::new(-40_000, 0, 0), WorldPos::new(40_000, 0, 0));
-        // Cell z=0 touches the road centreline and is invalid; a cell at z=1 starts at 8 km.
+        build_road(
+            &mut roads,
+            1,
+            WorldPos::new(-40_000, 0, 0),
+            WorldPos::new(40_000, 0, 0),
+        );
         assert!(!can_zone(CellId::new(0, 0), &roads));
         assert!(can_zone(CellId::new(0, 2), &roads));
         assert!(!can_zone(CellId::new(0, 3), &roads));
@@ -637,21 +659,39 @@ mod tests {
     fn zone_commands_are_inclusive_and_enforce_1024_cell_limit_atomically() {
         let roads = RoadNetwork::default();
         let mut state = ZoningState::default();
-        state.zones.insert(CellId::new(1, 1), Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low });
-        state.zones.insert(CellId::new(2, 2), Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low });
+        let zone = Zone {
+            category: ZoneCategory::Residential,
+            density: ZoneDensity::Low,
+        };
+        state.zones.insert(CellId::new(1, 1), zone);
+        state.zones.insert(CellId::new(2, 2), zone);
         let mut changed = Vec::new();
+
         let result = apply_zone_command(
-            ZoneCommand::ClearZone { id: ZoneCommandId::new(1), from: CellId::new(2, 2), to: CellId::new(1, 1) },
+            ZoneCommand::ClearZone {
+                id: ZoneCommandId::new(1),
+                from: CellId::new(2, 2),
+                to: CellId::new(1, 1),
+            },
             &roads,
             &mut state,
             &mut changed,
         );
-        assert_eq!(result, Ok(ZoneCommandOutcome::Cleared { changed_cells: vec![CellId::new(1,1), CellId::new(2,2)] }));
-        assert_eq!(changed, vec![CellId::new(1,1), CellId::new(2,2)]);
+        assert_eq!(
+            result,
+            Ok(ZoneCommandOutcome::Cleared {
+                changed_cells: vec![CellId::new(1, 1), CellId::new(2, 2)]
+            })
+        );
+        assert_eq!(changed, vec![CellId::new(1, 1), CellId::new(2, 2)]);
         assert!(state.zones.is_empty());
 
         let accepted = apply_zone_command(
-            ZoneCommand::ClearZone { id: ZoneCommandId::new(2), from: CellId::new(0,0), to: CellId::new(31,31) },
+            ZoneCommand::ClearZone {
+                id: ZoneCommandId::new(2),
+                from: CellId::new(0, 0),
+                to: CellId::new(31, 31),
+            },
             &roads,
             &mut state,
             &mut changed,
@@ -659,7 +699,11 @@ mod tests {
         assert_eq!(accepted, Ok(ZoneCommandOutcome::NothingToClear));
 
         let rejected = apply_zone_command(
-            ZoneCommand::ClearZone { id: ZoneCommandId::new(3), from: CellId::new(0,0), to: CellId::new(1024,0) },
+            ZoneCommand::ClearZone {
+                id: ZoneCommandId::new(3),
+                from: CellId::new(0, 0),
+                to: CellId::new(1_024, 0),
+            },
             &roads,
             &mut state,
             &mut changed,
@@ -671,7 +715,12 @@ mod tests {
     #[test]
     fn set_and_clear_zone_commands_are_inclusive_and_report_sorted_cells() {
         let mut roads = RoadNetwork::default();
-        build_road(&mut roads, 20, WorldPos::new(-40_000,0,0), WorldPos::new(40_000,0,0));
+        build_road(
+            &mut roads,
+            20,
+            WorldPos::new(-40_000, 0, 0),
+            WorldPos::new(40_000, 0, 0),
+        );
         let mut state = ZoningState::default();
         let mut changed = Vec::new();
         let command = ZoneCommand::SetZone {
@@ -681,15 +730,22 @@ mod tests {
             category: ZoneCategory::Industrial,
             density: ZoneDensity::High,
         };
+
         assert_eq!(
             apply_zone_command(command, &roads, &mut state, &mut changed),
             Ok(ZoneCommandOutcome::Set {
-                changed_cells: vec![CellId::new(0,2), CellId::new(1,2)],
+                changed_cells: vec![CellId::new(0, 2), CellId::new(1, 2)],
             })
         );
-        assert_eq!(changed, vec![CellId::new(0,2), CellId::new(1,2)]);
-        assert_eq!(state.zone(CellId::new(0,2)).unwrap().category, ZoneCategory::Industrial);
-        assert_eq!(state.zone(CellId::new(1,2)).unwrap().density, ZoneDensity::High);
+        assert_eq!(changed, vec![CellId::new(0, 2), CellId::new(1, 2)]);
+        assert_eq!(
+            state.zone(CellId::new(0, 2)).unwrap().category,
+            ZoneCategory::Industrial
+        );
+        assert_eq!(
+            state.zone(CellId::new(1, 2)).unwrap().density,
+            ZoneDensity::High
+        );
 
         changed.clear();
         assert_eq!(
@@ -702,15 +758,15 @@ mod tests {
             apply_zone_command(
                 ZoneCommand::ClearZone {
                     id: ZoneCommandId::new(41),
-                    from: CellId::new(1,2),
-                    to: CellId::new(0,2),
+                    from: CellId::new(1, 2),
+                    to: CellId::new(0, 2),
                 },
                 &roads,
                 &mut state,
                 &mut changed,
             ),
             Ok(ZoneCommandOutcome::Cleared {
-                changed_cells: vec![CellId::new(0,2), CellId::new(1,2)],
+                changed_cells: vec![CellId::new(0, 2), CellId::new(1, 2)],
             })
         );
         assert!(state.zones.is_empty());
@@ -720,65 +776,110 @@ mod tests {
     fn exact_clearance_and_frontage_thresholds_use_closed_integer_boundaries() {
         let cell = CellId::new(0, 2);
         let mut roads = RoadNetwork::default();
-        build_road(&mut roads, 1, WorldPos::new(-40_000,0,14_000), WorldPos::new(40_000,0,14_000));
-        assert!(!can_zone(cell, &roads), "exactly 2,000 mm clearance must fail");
+        build_road(
+            &mut roads,
+            1,
+            WorldPos::new(-40_000, 0, 14_000),
+            WorldPos::new(40_000, 0, 14_000),
+        );
+        assert!(
+            !can_zone(cell, &roads),
+            "exactly 2,000 mm clearance must fail"
+        );
 
         let mut roads = RoadNetwork::default();
-        build_road(&mut roads, 2, WorldPos::new(-40_000,0,13_999), WorldPos::new(40_000,0,13_999));
+        build_road(
+            &mut roads,
+            2,
+            WorldPos::new(-40_000, 0, 13_999),
+            WorldPos::new(40_000, 0, 13_999),
+        );
         assert!(can_zone(cell, &roads), "2,001 mm clearance must pass");
 
         let mut roads = RoadNetwork::default();
-        build_road(&mut roads, 3, WorldPos::new(-40_000,0,14_001), WorldPos::new(40_000,0,14_001));
+        build_road(
+            &mut roads,
+            3,
+            WorldPos::new(-40_000, 0, 14_001),
+            WorldPos::new(40_000, 0, 14_001),
+        );
         assert!(!can_zone(cell, &roads), "1,999 mm clearance must fail");
 
         let mut roads = RoadNetwork::default();
-        build_road(&mut roads, 4, WorldPos::new(-40_000,0,-4_000), WorldPos::new(40_000,0,-4_000));
-        assert!(can_zone(cell, &roads), "exactly 24,000 mm frontage must pass");
+        build_road(
+            &mut roads,
+            4,
+            WorldPos::new(-40_000, 0, -4_000),
+            WorldPos::new(40_000, 0, -4_000),
+        );
+        assert!(
+            can_zone(cell, &roads),
+            "exactly 24,000 mm frontage must pass"
+        );
 
         let mut roads = RoadNetwork::default();
-        build_road(&mut roads, 5, WorldPos::new(-40_000,0,-3_999), WorldPos::new(40_000,0,-3_999));
+        build_road(
+            &mut roads,
+            5,
+            WorldPos::new(-40_000, 0, -3_999),
+            WorldPos::new(40_000, 0, -3_999),
+        );
         assert!(can_zone(cell, &roads), "23,999 mm frontage must pass");
 
         let mut roads = RoadNetwork::default();
-        build_road(&mut roads, 6, WorldPos::new(-40_000,0,-4_001), WorldPos::new(40_000,0,-4_001));
+        build_road(
+            &mut roads,
+            6,
+            WorldPos::new(-40_000, 0, -4_001),
+            WorldPos::new(40_000, 0, -4_001),
+        );
         assert!(!can_zone(cell, &roads), "24,001 mm frontage must fail");
     }
 
     #[test]
     fn road_commands_are_applied_before_zone_commands_even_while_paused() {
-        use bevy_app::{App, FixedUpdate};
-        use bevy_ecs::message::Messages;
-        use crate::schedule::{SimulationClock, SimulationRunning};
-
         let mut app = App::new();
         app.add_plugins(crate::SimulationPlugin);
-        app.world_mut().resource_mut::<SimulationRunning>().set_running(false);
-        app.world_mut().write_message(RoadCommand::BuildStraight {
-            id: RoadCommandId::new(70),
-            start: WorldPos::new(-40_000,0,0),
-            end: WorldPos::new(40_000,0,0),
-            road_type: RoadTypeId::new(1),
-        }).expect("road command message resource exists");
-        app.world_mut().write_message(ZoneCommand::SetZone {
-            id: ZoneCommandId::new(71),
-            from: CellId::new(0,2),
-            to: CellId::new(0,2),
-            category: ZoneCategory::Residential,
-            density: ZoneDensity::Low,
-        }).expect("zone command message resource exists");
+        app.world_mut()
+            .resource_mut::<SimulationRunning>()
+            .set_running(false);
+        app.world_mut()
+            .write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(70),
+                start: WorldPos::new(-40_000, 0, 0),
+                end: WorldPos::new(40_000, 0, 0),
+                road_type: RoadTypeId::new(1),
+            })
+            .expect("road command message resource exists");
+        app.world_mut()
+            .write_message(ZoneCommand::SetZone {
+                id: ZoneCommandId::new(71),
+                from: CellId::new(0, 2),
+                to: CellId::new(0, 2),
+                category: ZoneCategory::Residential,
+                density: ZoneDensity::Low,
+            })
+            .expect("zone command message resource exists");
 
         app.world_mut().run_schedule(FixedUpdate);
 
         assert_eq!(
-            app.world().resource::<ZoningState>().zone(CellId::new(0,2)),
-            Some(Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low })
+            app.world()
+                .resource::<ZoningState>()
+                .zone(CellId::new(0, 2)),
+            Some(Zone {
+                category: ZoneCategory::Residential,
+                density: ZoneDensity::Low
+            })
         );
         let results = app.world().resource::<Messages<ZoneCommandResult>>();
         let result = results.iter_current_update_messages().next().unwrap();
         assert_eq!(result.command_id.get(), 71);
         assert_eq!(
             result.result,
-            Ok(ZoneCommandOutcome::Set { changed_cells: vec![CellId::new(0,2)] })
+            Ok(ZoneCommandOutcome::Set {
+                changed_cells: vec![CellId::new(0, 2)]
+            })
         );
         assert_eq!(app.world().resource::<SimulationClock>().tick(), 0);
     }
@@ -788,28 +889,63 @@ mod tests {
         let mut roads = RoadNetwork::default();
         let cell = CellId::new(0, 2);
         let mut state = ZoningState::default();
-        state.zones.insert(cell, Zone { category: ZoneCategory::Commercial, density: ZoneDensity::High });
+        state.zones.insert(
+            cell,
+            Zone {
+                category: ZoneCategory::Commercial,
+                density: ZoneDensity::High,
+            },
+        );
 
-        build_road(&mut roads, 10, WorldPos::new(-40_000,0,0), WorldPos::new(40_000,0,0));
+        build_road(
+            &mut roads,
+            10,
+            WorldPos::new(-40_000, 0, 0),
+            WorldPos::new(40_000, 0, 0),
+        );
         assert!(reconcile_road_zoning_state(&roads, &mut state).is_empty());
         assert!(state.zones.contains_key(&cell));
 
-        build_road(&mut roads, 11, WorldPos::new(-40_000,0,16_000), WorldPos::new(40_000,0,16_000));
-        assert_eq!(reconcile_road_zoning_state(&roads, &mut state), vec![cell]);
+        build_road(
+            &mut roads,
+            11,
+            WorldPos::new(-40_000, 0, 16_000),
+            WorldPos::new(40_000, 0, 16_000),
+        );
+        assert_eq!(
+            reconcile_road_zoning_state(&roads, &mut state),
+            vec![cell]
+        );
         assert!(!state.zones.contains_key(&cell));
 
         let mut frontage_roads = RoadNetwork::default();
         let mut frontage_state = ZoningState::default();
-        frontage_state.zones.insert(cell, Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low });
-        build_road(&mut frontage_roads, 12, WorldPos::new(-40_000,0,0), WorldPos::new(40_000,0,0));
+        frontage_state.zones.insert(
+            cell,
+            Zone {
+                category: ZoneCategory::Residential,
+                density: ZoneDensity::Low,
+            },
+        );
+        build_road(
+            &mut frontage_roads,
+            12,
+            WorldPos::new(-40_000, 0, 0),
+            WorldPos::new(40_000, 0, 0),
+        );
         assert!(reconcile_road_zoning_state(&frontage_roads, &mut frontage_state).is_empty());
         let segment = frontage_roads.segments().next().unwrap().id();
-        let plan = frontage_roads.plan(RoadCommand::RemoveSegment {
-            id: RoadCommandId::new(13),
-            segment_id: segment,
-        }).unwrap();
+        let plan = frontage_roads
+            .plan(RoadCommand::RemoveSegment {
+                id: RoadCommandId::new(13),
+                segment_id: segment,
+            })
+            .unwrap();
         frontage_roads.apply(plan).unwrap();
-        assert_eq!(reconcile_road_zoning_state(&frontage_roads, &mut frontage_state), vec![cell]);
+        assert_eq!(
+            reconcile_road_zoning_state(&frontage_roads, &mut frontage_state),
+            vec![cell]
+        );
         assert!(frontage_state.zones.is_empty());
     }
 
@@ -832,7 +968,9 @@ mod tests {
         let mut lanes = [0_i64, 1, 2, 3, 4, 5];
         let mut seed = 0x5eed_u64;
         for index in (1..lanes.len()).rev() {
-            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
             let swap_index = (seed % (index as u64 + 1)) as usize;
             lanes.swap(index, swap_index);
         }
@@ -843,8 +981,8 @@ mod tests {
             build_road(
                 &mut roads,
                 100 + index as u64,
-                WorldPos::new(-200_000,0,z),
-                WorldPos::new(200_000,0,z),
+                WorldPos::new(-200_000, 0, z),
+                WorldPos::new(200_000, 0, z),
             );
             created.push(roads.segments().last().unwrap().id());
             reconcile_road_zoning_state(&roads, &mut state);
@@ -858,10 +996,12 @@ mod tests {
         }
 
         for segment_id in created.into_iter().step_by(2) {
-            let plan = roads.plan(RoadCommand::RemoveSegment {
-                id: RoadCommandId::new(500 + segment_id.get()),
-                segment_id,
-            }).expect("seeded road removal should plan");
+            let plan = roads
+                .plan(RoadCommand::RemoveSegment {
+                    id: RoadCommandId::new(500 + segment_id.get()),
+                    segment_id,
+                })
+                .expect("seeded road removal should plan");
             roads.apply(plan).expect("seeded road removal should apply");
             reconcile_road_zoning_state(&roads, &mut state);
             let expected = state
@@ -879,9 +1019,20 @@ mod tests {
         let mut roads = RoadNetwork::default();
         let mut state = ZoningState::default();
         for x in -1_000..1_000 {
-            state.zones.insert(CellId::new(x, 2), Zone { category: ZoneCategory::Residential, density: ZoneDensity::Low });
+            state.zones.insert(
+                CellId::new(x, 2),
+                Zone {
+                    category: ZoneCategory::Residential,
+                    density: ZoneDensity::Low,
+                },
+            );
         }
-        build_road(&mut roads, 7, WorldPos::new(-8_000_000,0,0), WorldPos::new(8_000_000,0,0));
+        build_road(
+            &mut roads,
+            7,
+            WorldPos::new(-8_000_000, 0, 0),
+            WorldPos::new(8_000_000, 0, 0),
+        );
         let removed = reconcile_road_zoning_state(&roads, &mut state);
         assert!(removed.is_empty());
         assert_eq!(state.zones.len(), 2_000);
