@@ -117,14 +117,14 @@ impl ZoneCommand {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoneCommandError {
     TooLarge,
+    NoEligibleCells,
+    NothingToClear,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZoneCommandOutcome {
     Set { changed_cells: Vec<CellId> },
     Cleared { changed_cells: Vec<CellId> },
-    NoEligibleCells,
-    NothingToClear,
 }
 
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
@@ -309,7 +309,7 @@ fn apply_zone_command(
                 }
             }
             if changed_cells.is_empty() {
-                Ok(ZoneCommandOutcome::NoEligibleCells)
+                Err(ZoneCommandError::NoEligibleCells)
             } else {
                 Ok(ZoneCommandOutcome::Set { changed_cells })
             }
@@ -325,7 +325,7 @@ fn apply_zone_command(
                 }
             }
             if changed_cells.is_empty() {
-                Ok(ZoneCommandOutcome::NothingToClear)
+                Err(ZoneCommandError::NothingToClear)
             } else {
                 Ok(ZoneCommandOutcome::Cleared { changed_cells })
             }
@@ -766,7 +766,7 @@ mod tests {
             &mut state,
             &mut changed,
         );
-        assert_eq!(accepted, Ok(ZoneCommandOutcome::NothingToClear));
+        assert_eq!(accepted, Err(ZoneCommandError::NothingToClear));
 
         let rejected = apply_zone_command(
             ZoneCommand::ClearZone {
@@ -820,7 +820,7 @@ mod tests {
         changed.clear();
         assert_eq!(
             apply_zone_command(command, &roads, &mut state, &mut changed),
-            Ok(ZoneCommandOutcome::NoEligibleCells)
+            Err(ZoneCommandError::NoEligibleCells)
         );
         assert!(changed.is_empty());
 
