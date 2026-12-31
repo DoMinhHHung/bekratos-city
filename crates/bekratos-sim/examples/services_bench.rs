@@ -50,11 +50,27 @@ fn main() {
         app.world_mut().run_schedule(FixedUpdate);
     }
 
-    const UTILITY_DEFINITIONS: [&str; 4] = [
+    const FACILITY_DEFINITIONS: [&str; 20] = [
         "electricity_plant",
         "water_plant",
         "sewage_plant",
         "waste_depot",
+        "electricity_plant",
+        "water_plant",
+        "sewage_plant",
+        "waste_depot",
+        "electricity_plant",
+        "water_plant",
+        "sewage_plant",
+        "waste_depot",
+        "police_station",
+        "fire_station",
+        "clinic",
+        "school",
+        "police_station",
+        "fire_station",
+        "clinic",
+        "school",
     ];
     for (row_index, row) in ROWS.iter().copied().enumerate() {
         app.world_mut().write_message(ZoneCommand::SetZone {
@@ -64,11 +80,11 @@ fn main() {
             category: ZoneCategory::Residential,
             density: ZoneDensity::Low,
         });
-        for facility in 0..FACILITIES_PER_ROW {
+        for (facility, definition_id) in FACILITY_DEFINITIONS.iter().enumerate() {
             app.world_mut().write_message(FacilityCommand::Place {
                 id: FacilityCommandId::new(20_000 + command_id),
                 cell: CellId::new(-500 + facility as i64 * 50, row + 1),
-                definition_id: UTILITY_DEFINITIONS[(facility % 4) as usize].to_owned(),
+                definition_id: (*definition_id).to_owned(),
             });
             command_id += 1;
         }
