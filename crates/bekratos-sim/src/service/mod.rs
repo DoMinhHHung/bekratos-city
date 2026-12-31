@@ -379,7 +379,11 @@ fn rebuild_topology_cache(
         };
         state.cell_components.insert(cell, component);
         state.cell_access.insert(cell, access);
-        state.component_cells.entry(component).or_default().insert(cell);
+        state
+            .component_cells
+            .entry(component)
+            .or_default()
+            .insert(cell);
         new_affected.insert(component);
     }
     new_affected
