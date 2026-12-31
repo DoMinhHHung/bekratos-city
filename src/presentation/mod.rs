@@ -9,6 +9,7 @@ mod cell_visual;
 mod citizen_visual;
 pub(crate) mod effects;
 mod road_mesh;
+pub(crate) mod service_overlay;
 
 /// Registers all rendering and visual projection plugins.
 pub struct PresentationPlugin;
@@ -22,6 +23,7 @@ impl Plugin for PresentationPlugin {
             cell_visual::CellVisualPlugin,
             citizen_visual::CitizenVisualPlugin,
             effects::EffectsPlugin,
+            service_overlay::ServiceOverlayPlugin,
         ));
     }
 }
