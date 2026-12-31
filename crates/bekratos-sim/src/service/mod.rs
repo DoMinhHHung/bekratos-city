@@ -152,8 +152,8 @@ fn current_segment_snapshot(
         .collect()
 }
 
-fn collect_cells_near_segment(
-    cells: &BTreeSet<CellId>,
+fn collect_cells_near_segment<T>(
+    cells: &BTreeMap<CellId, T>,
     start: crate::road::WorldPos,
     end: crate::road::WorldPos,
     affected: &mut BTreeSet<CellId>,
@@ -179,9 +179,9 @@ fn collect_cells_near_segment(
 
     let lower = CellId::new(min_x, i64::MIN);
     let upper = CellId::new(max_x, i64::MAX);
-    for cell in cells.range(lower..=upper) {
+    for cell in cells.range(lower..=upper).map(|(cell, _)| *cell) {
         if (min_z..=max_z).contains(&cell.z) {
-            affected.insert(*cell);
+            affected.insert(cell);
         }
     }
 }
@@ -234,124 +234,121 @@ fn rebuild_topology_cache(
 ) -> BTreeSet<NodeId> {
     let previous_snapshot = std::mem::take(&mut state.segment_snapshot);
     let current_snapshot = current_segment_snapshot(roads);
-    let changed_segments = previous_snapshot
-        .keys()
-        .chain(current_snapshot.keys())
-        .copied()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .filter(|id| previous_snapshot.get(id) != current_snapshot.get(id))
-        .collect::<BTreeSet<_>>();
-
-    let new_components = node_components(roads);
-    let all_cells = buildings
-        .buildings()
-        .keys()
-        .chain(facilities.facilities().keys())
-        .copied()
-        .collect::<BTreeSet<_>>();
-    let mut old_affected = BTreeSet::new();
-    let mut new_affected = BTreeSet::new();
-    let mut affected_cells = BTreeSet::new();
-
-    for id in &changed_segments {
-        if let Some((start, end, old_start_pos, old_end_pos)) = previous_snapshot.get(id) {
-            if let Some(component) = state.node_components.get(start) {
-                old_affected.insert(*component);
-            }
-            if let Some(component) = state.node_components.get(end) {
-                old_affected.insert(*component);
-            }
-            collect_cells_near_segment(
-                &all_cells,
-                *old_start_pos,
-                *old_end_pos,
-                &mut affected_cells,
-            );
-        }
-        if let Some((start, end, new_start_pos, new_end_pos)) = current_snapshot.get(id) {
-            if let Some(component) = new_components.get(start) {
-                new_affected.insert(*component);
-            }
-            if let Some(component) = new_components.get(end) {
-                new_affected.insert(*component);
-            }
-            collect_cells_near_segment(
-                &all_cells,
-                *new_start_pos,
-                *new_end_pos,
-                &mut affected_cells,
-            );
-        }
-    }
-
     let first_build = state.last_road_revision.is_none();
+    let new_components = node_components(roads);
+    let mut old_affected = BTreeSet::new();
+    let mut affected_cells = changed_cells.clone();
+
     if first_build {
-        new_affected.extend(new_components.values().copied());
-        affected_cells.extend(all_cells.iter().copied());
-    }
-    affected_cells.extend(
-        changed_cells
-            .iter()
+        affected_cells.extend(buildings.buildings().keys().copied());
+        affected_cells.extend(facilities.facilities().keys().copied());
+        affected_cells.extend(state.cell_components.keys().copied());
+    } else {
+        let changed_segments = previous_snapshot
+            .keys()
+            .chain(current_snapshot.keys())
             .copied()
-            .filter(|cell| all_cells.contains(cell)),
-    );
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter(|id| previous_snapshot.get(id) != current_snapshot.get(id));
 
-    let previous_cell_components = std::mem::take(&mut state.cell_components);
-    let previous_cell_access = std::mem::take(&mut state.cell_access);
-    let previous_component_cells = std::mem::take(&mut state.component_cells);
-    for cell in &affected_cells {
-        if let Some(old_component) = previous_cell_components.get(cell) {
-            old_affected.insert(*old_component);
-        }
-    }
-
-    for old_component in &old_affected {
-        if let Some(cells) = previous_component_cells.get(old_component) {
-            for cell in cells {
-                state.utilities.remove(cell);
-                state.coverage.remove(cell);
-                state.provider_by_service.remove(cell);
+        for id in changed_segments {
+            if let Some((start, end, old_start_pos, old_end_pos)) = previous_snapshot.get(&id) {
+                if let Some(component) = state.node_components.get(start) {
+                    old_affected.insert(*component);
+                }
+                if let Some(component) = state.node_components.get(end) {
+                    old_affected.insert(*component);
+                }
+                collect_cells_near_segment(
+                    &state.cell_components,
+                    *old_start_pos,
+                    *old_end_pos,
+                    &mut affected_cells,
+                );
+                collect_cells_near_segment(
+                    buildings.buildings(),
+                    *old_start_pos,
+                    *old_end_pos,
+                    &mut affected_cells,
+                );
+                collect_cells_near_segment(
+                    facilities.facilities(),
+                    *old_start_pos,
+                    *old_end_pos,
+                    &mut affected_cells,
+                );
+            }
+            if let Some((start, end, new_start_pos, new_end_pos)) = current_snapshot.get(&id) {
+                collect_cells_near_segment(
+                    &state.cell_components,
+                    *new_start_pos,
+                    *new_end_pos,
+                    &mut affected_cells,
+                );
+                collect_cells_near_segment(
+                    buildings.buildings(),
+                    *new_start_pos,
+                    *new_end_pos,
+                    &mut affected_cells,
+                );
+                collect_cells_near_segment(
+                    facilities.facilities(),
+                    *new_start_pos,
+                    *new_end_pos,
+                    &mut affected_cells,
+                );
+                if let Some(component) = new_components.get(start) {
+                    old_affected.insert(*component);
+                }
+                if let Some(component) = new_components.get(end) {
+                    old_affected.insert(*component);
+                }
             }
         }
+    }
+
+    for cell in &affected_cells {
+        if let Some(component) = state.cell_components.get(cell) {
+            old_affected.insert(*component);
+        }
+    }
+
+    // A topology edit affects every previously attached cell in each touched old component.
+    // Keep all unrelated component maps intact instead of rebuilding every cell on every edit.
+    let mut removed_component_cells = BTreeSet::new();
+    for component in &old_affected {
+        if let Some(cells) = state.component_cells.remove(component) {
+            removed_component_cells.extend(cells);
+        }
+    }
+    affected_cells.extend(removed_component_cells);
+
+    for cell in &affected_cells {
+        state.cell_components.remove(cell);
+        state.cell_access.remove(cell);
+        state.utilities.remove(cell);
+        state.coverage.remove(cell);
+        state.provider_by_service.remove(cell);
     }
 
     state.node_components = new_components;
     state.segment_snapshot = current_snapshot;
-    for cell in all_cells {
-        let old_component = previous_cell_components.get(&cell).copied();
-        let access = if affected_cells.contains(&cell) {
-            road_access_with_index(cell, roads, access_index)
-        } else {
-            previous_cell_access.get(&cell).copied()
+    let mut new_affected = BTreeSet::new();
+    for cell in affected_cells {
+        if buildings.building(cell).is_none() && !facilities.contains(cell) {
+            continue;
+        }
+        let Some(access) = road_access_with_index(cell, roads, access_index) else {
+            continue;
         };
-        let new_component =
-            access.and_then(|value| state.node_components.get(&value.start_node).copied());
-
-        if let Some(old) = old_component
-            && (old_affected.contains(&old) || affected_cells.contains(&cell))
-        {
-            new_affected.insert(old);
-        }
-        if let Some(new) = new_component
-            && (old_component.is_some_and(|old| old_affected.contains(&old))
-                || affected_cells.contains(&cell)
-                || new_affected.contains(&new))
-        {
-            new_affected.insert(new);
-        }
-
-        if let Some(access) = access
-            && let Some(component) = new_component
-        {
-            state.cell_components.insert(cell, component);
-            state.cell_access.insert(cell, access);
-            state
-                .component_cells
-                .entry(component)
-                .or_default()
-                .insert(cell);
-        }
+        let Some(component) = state.node_components.get(&access.start_node).copied() else {
+            continue;
+        };
+        state.cell_components.insert(cell, component);
+        state.cell_access.insert(cell, access);
+        state.component_cells.entry(component).or_default().insert(cell);
+        new_affected.insert(component);
     }
     new_affected
 }
