@@ -318,11 +318,11 @@ impl Plugin for FacilityPlugin {
     }
 }
 
-fn update_facility_command_messages(mut messages: ResMut<Messages<FacilityCommand>>) {
+pub(crate) fn update_facility_command_messages(mut messages: ResMut<Messages<FacilityCommand>>) {
     messages.update();
 }
 
-fn apply_facility_commands(
+pub(crate) fn apply_facility_commands(
     mut commands: MessageReader<FacilityCommand>,
     mut results: MessageWriter<FacilityCommandResult>,
     catalog: Option<Res<FacilityCatalog>>,
