@@ -25,11 +25,11 @@ const FACILITY_COUNT: usize = (FACILITIES_PER_ROW * ROWS.len() as u64) as usize;
 fn main() {
     let mut app = App::new();
     app.add_plugins(SimulationPlugin);
-    let building_catalog = include_str!("../../../assets/buildings/catalog.ron")
-        .replace("upgrade_after_ticks: Some(300)", "upgrade_after_ticks: Some(10000)");
-    app.insert_resource(
-        parse_catalog(&building_catalog).expect("building catalog must parse"),
+    let building_catalog = include_str!("../../../assets/buildings/catalog.ron").replace(
+        "upgrade_after_ticks: Some(300)",
+        "upgrade_after_ticks: Some(10000)",
     );
+    app.insert_resource(parse_catalog(&building_catalog).expect("building catalog must parse"));
     app.insert_resource(
         parse_facility_catalog(include_str!("../../../assets/services/facilities.ron"))
             .expect("facility catalog must parse"),
