@@ -298,12 +298,6 @@ fn rebuild_topology_cache(
                     *new_end_pos,
                     &mut affected_cells,
                 );
-                if let Some(component) = new_components.get(start) {
-                    old_affected.insert(*component);
-                }
-                if let Some(component) = new_components.get(end) {
-                    old_affected.insert(*component);
-                }
             }
         }
     }
