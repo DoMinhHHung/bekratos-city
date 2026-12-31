@@ -47,6 +47,16 @@ fn main() {
             command_id += 1;
         }
 
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+
+    const UTILITY_DEFINITIONS: [&str; 4] = [
+        "electricity_plant",
+        "water_plant",
+        "sewage_plant",
+        "waste_depot",
+    ];
+    for (row_index, row) in ROWS.iter().copied().enumerate() {
         app.world_mut().write_message(ZoneCommand::SetZone {
             id: ZoneCommandId::new(10_000 + row_index as u64),
             from: CellId::new(-500, row),
@@ -54,13 +64,6 @@ fn main() {
             category: ZoneCategory::Residential,
             density: ZoneDensity::Low,
         });
-
-        const UTILITY_DEFINITIONS: [&str; 4] = [
-            "electricity_plant",
-            "water_plant",
-            "sewage_plant",
-            "waste_depot",
-        ];
         for facility in 0..FACILITIES_PER_ROW {
             app.world_mut().write_message(FacilityCommand::Place {
                 id: FacilityCommandId::new(20_000 + command_id),
@@ -70,7 +73,6 @@ fn main() {
             command_id += 1;
         }
     }
-
     app.world_mut().run_schedule(FixedUpdate);
     let setup_started = Instant::now();
     let mut ticks = 0_u32;
