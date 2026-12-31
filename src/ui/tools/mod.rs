@@ -942,6 +942,7 @@ mod tests {
 
     use crate::simulation::{
         SimulationPlugin,
+        facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog},
         road::{
             RoadCommand, RoadCommandId, RoadCommandResult, RoadNetwork, RoadTypeId, SegmentId,
             WorldPos,
@@ -950,8 +951,9 @@ mod tests {
     };
 
     use super::{
-        RoadToolMode, RoadToolState, cancel_in_progress_action, handle_mouse_actions,
-        handle_tool_shortcuts, handle_zone_mouse_actions, nearest_segment_within_remove_radius,
+        RoadToolMode, RoadToolState, cancel_in_progress_action, facility_cell_is_valid,
+        handle_facility_mouse_actions, handle_mouse_actions, handle_tool_shortcuts,
+        handle_zone_mouse_actions, nearest_segment_within_remove_radius, next_facility_definition_id,
         ray_to_world_pos, read_road_command_results, update_cursor_from_camera,
         within_remove_radius,
     };
@@ -964,6 +966,9 @@ mod tests {
 
     #[derive(Resource, Default)]
     struct SeenZoneCommands(Vec<ZoneCommand>);
+
+    #[derive(Resource, Default)]
+    struct SeenFacilityCommands(Vec<FacilityCommand>);
 
     fn capture_commands(mut reader: MessageReader<RoadCommand>, mut seen: ResMut<SeenCommands>) {
         seen.0.extend(reader.read().copied());
@@ -981,6 +986,13 @@ mod tests {
         mut seen: ResMut<SeenZoneCommands>,
     ) {
         seen.0.extend(reader.read().copied());
+    }
+
+    fn capture_facility_commands(
+        mut reader: MessageReader<FacilityCommand>,
+        mut seen: ResMut<SeenFacilityCommands>,
+    ) {
+        seen.0.extend(reader.read().cloned());
     }
 
     #[test]
@@ -1345,6 +1357,174 @@ mod tests {
         assert_eq!(state.allocate_command_id().unwrap().get(), 1);
         assert_eq!(state.allocate_command_id().unwrap().get(), 2);
         assert_eq!(state.allocate_command_id().unwrap().get(), 3);
+    }
+
+    #[test]
+    fn facility_shortcut_and_tab_cycle_catalog_ids_in_sorted_order() {
+        let mut app = App::new();
+        app.init_resource::<RoadToolState>();
+        app.init_resource::<ButtonInput<KeyCode>>();
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+        app.add_systems(Update, handle_tool_shortcuts);
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Digit7);
+        app.update();
+        {
+            let state = app.world().resource::<RoadToolState>();
+            assert_eq!(state.mode, RoadToolMode::FacilityPlace);
+            assert_eq!(state.selected_facility_id.as_deref(), Some("clinic"));
+        }
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Tab);
+        app.update();
+        assert_eq!(
+            app.world()
+                .resource::<RoadToolState>()
+                .selected_facility_id
+                .as_deref(),
+            Some("electricity_plant")
+        );
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Digit8);
+        app.update();
+        assert_eq!(
+            app.world().resource::<RoadToolState>().mode,
+            RoadToolMode::FacilityRemove
+        );
+    }
+
+    #[test]
+    fn facility_tab_wraps_to_first_definition() {
+        let catalog = parse_facility_catalog(include_str!(
+            "../../../assets/services/facilities.ron"
+        ))
+        .unwrap();
+        assert_eq!(
+            next_facility_definition_id(&catalog, Some("water_plant")).as_deref(),
+            Some("clinic")
+        );
+    }
+
+    #[test]
+    fn facility_placement_click_emits_correlated_command() {
+        let mut app = App::new();
+        let mut state = RoadToolState::default();
+        state.mode = RoadToolMode::FacilityPlace;
+        state.selected_facility_id = Some("electricity_plant".to_owned());
+        state.cursor = Some(WorldPos::new(4_000, 0, 20_000));
+        app.insert_resource(state);
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.add_message::<FacilityCommand>();
+        app.init_resource::<SeenFacilityCommands>();
+        app.add_systems(
+            Update,
+            (handle_facility_mouse_actions, capture_facility_commands).chain(),
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+
+        app.update();
+
+        let commands = &app.world().resource::<SeenFacilityCommands>().0;
+        assert_eq!(commands.len(), 1);
+        assert!(matches!(
+            &commands[0],
+            FacilityCommand::Place {
+                id,
+                cell,
+                definition_id,
+            } if *id == FacilityCommandId::new(1)
+                && *cell == CellId::new(0, 2)
+                && definition_id == "electricity_plant"
+        ));
+        let state = app.world().resource::<RoadToolState>();
+        assert_eq!(state.latest_facility_command_id, Some(FacilityCommandId::new(1)));
+        assert!(state.latest_facility_result.is_none());
+    }
+
+    #[test]
+    fn facility_click_over_hud_does_not_emit_a_command() {
+        let mut app = App::new();
+        let mut state = RoadToolState::default();
+        state.mode = RoadToolMode::FacilityPlace;
+        state.selected_facility_id = Some("clinic".to_owned());
+        state.cursor = Some(WorldPos::new(4_000, 0, 20_000));
+        app.insert_resource(state);
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.add_message::<FacilityCommand>();
+        app.init_resource::<SeenFacilityCommands>();
+        app.world_mut().spawn((Node::default(), Hovered(true)));
+        app.add_systems(
+            Update,
+            (handle_facility_mouse_actions, capture_facility_commands).chain(),
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+
+        app.update();
+
+        assert!(app.world().resource::<SeenFacilityCommands>().0.is_empty());
+        assert!(app.world().resource::<RoadToolState>().latest_facility_command_id.is_none());
+    }
+
+    #[test]
+    fn facility_preview_requires_zoneable_unoccupied_cell_and_known_definition() {
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin);
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(1),
+            start: WorldPos::new(-40_000, 0, 0),
+            end: WorldPos::new(40_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().run_schedule(FixedUpdate);
+
+        let cell = CellId::new(0, 2);
+        let world = app.world();
+        let valid = facility_cell_is_valid(
+            RoadToolMode::FacilityPlace,
+            cell,
+            Some("electricity_plant"),
+            Some(world.resource::<crate::simulation::facility::FacilityCatalog>()),
+            world.resource::<RoadNetwork>(),
+            world.resource::<crate::simulation::zoning::ZoningState>(),
+            world.resource::<crate::simulation::building::BuildingState>(),
+            world.resource::<crate::simulation::facility::FacilityState>(),
+        );
+        assert!(valid);
+
+        let invalid_definition = facility_cell_is_valid(
+            RoadToolMode::FacilityPlace,
+            cell,
+            Some("not_in_catalog"),
+            Some(world.resource::<crate::simulation::facility::FacilityCatalog>()),
+            world.resource::<RoadNetwork>(),
+            world.resource::<crate::simulation::zoning::ZoningState>(),
+            world.resource::<crate::simulation::building::BuildingState>(),
+            world.resource::<crate::simulation::facility::FacilityState>(),
+        );
+        assert!(!invalid_definition);
     }
 
     #[test]
