@@ -926,6 +926,7 @@ mod tests {
             &roads,
             &mut state,
             &mut buildings,
+            &FacilityState::default(),
             &mut changed,
         );
         assert_eq!(accepted, Err(ZoneCommandError::NothingToClear));
