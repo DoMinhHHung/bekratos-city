@@ -767,6 +767,94 @@ mod tests {
     }
 
     #[test]
+    fn connecting_and_cutting_components_only_recomputes_affected_networks() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+        for (id, start, end) in [
+            (1, (0, 0), (80_000, 0)),
+            (2, (200_000, 0), (280_000, 0)),
+            (3, (400_000, 0), (480_000, 0)),
+        ] {
+            app.world_mut().write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(id),
+                start: WorldPos::new(start.0, 0, start.1),
+                end: WorldPos::new(end.0, 0, end.1),
+                road_type: RoadTypeId::new(1),
+            });
+        }
+        for (id, cell) in [
+            (4, CellId::new(0, 1)),
+            (5, CellId::new(25, 1)),
+            (6, CellId::new(50, 1)),
+        ] {
+            app.world_mut().write_message(FacilityCommand::Place {
+                id: FacilityCommandId::new(id),
+                cell,
+                definition_id: "electricity_plant".to_owned(),
+            });
+        }
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        assert_eq!(
+            app.world().resource::<ServiceState>().recomputed_components(),
+            3,
+            "the three disconnected road networks must be allocated separately"
+        );
+
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(7),
+            start: WorldPos::new(80_000, 0, 0),
+            end: WorldPos::new(200_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        let after_connect = app.world().resource::<ServiceState>().recomputed_components();
+        assert_eq!(
+            after_connect, 4,
+            "joining two components must recompute the joined network once, not the unrelated one"
+        );
+
+        let connector = app
+            .world()
+            .resource::<RoadNetwork>()
+            .segments()
+            .find(|segment| {
+                let start = app
+                    .world()
+                    .resource::<RoadNetwork>()
+                    .node(segment.start_node())
+                    .unwrap()
+                    .position();
+                let end = app
+                    .world()
+                    .resource::<RoadNetwork>()
+                    .node(segment.end_node())
+                    .unwrap()
+                    .position();
+                (start.x == 80_000 && end.x == 200_000)
+                    || (start.x == 200_000 && end.x == 80_000)
+            })
+            .expect("connector segment exists")
+            .id();
+        app.world_mut().write_message(RoadCommand::RemoveSegment {
+            id: RoadCommandId::new(8),
+            segment_id: connector,
+        });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        assert_eq!(
+            app.world().resource::<ServiceState>().recomputed_components(),
+            after_connect + 2,
+            "cutting the connector must recompute both resulting components only"
+        );
+    }
+
+    #[test]
     fn services_recompute_while_paused_and_idle_ticks_do_not_recompute() {
         use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
         use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
