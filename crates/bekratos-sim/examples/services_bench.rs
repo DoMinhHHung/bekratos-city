@@ -8,6 +8,7 @@ use bekratos_sim::{
     building::{BuildingStage, parse_catalog},
     facility::{FacilityCatalog, FacilityCommand, FacilityCommandId, parse_facility_catalog},
     road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, SegmentId, WorldPos},
+    schedule::SimulationRunning,
     service::ServiceState,
     zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity},
 };
@@ -24,9 +25,10 @@ const FACILITY_COUNT: usize = (FACILITIES_PER_ROW * ROWS.len() as u64) as usize;
 fn main() {
     let mut app = App::new();
     app.add_plugins(SimulationPlugin);
+    let building_catalog = include_str!("../../../assets/buildings/catalog.ron")
+        .replace("upgrade_after_ticks: Some(300)", "upgrade_after_ticks: Some(10000)");
     app.insert_resource(
-        parse_catalog(include_str!("../../../assets/buildings/catalog.ron"))
-            .expect("building catalog must parse"),
+        parse_catalog(&building_catalog).expect("building catalog must parse"),
     );
     app.insert_resource(
         parse_facility_catalog(include_str!("../../../assets/services/facilities.ron"))
@@ -110,6 +112,27 @@ fn main() {
     app.world_mut().run_schedule(FixedUpdate);
     let setup_elapsed = setup_started.elapsed();
 
+    let occupied_count = app
+        .world()
+        .resource::<bekratos_sim::building::BuildingState>()
+        .buildings()
+        .values()
+        .filter(|building| building.stage() == BuildingStage::Occupied)
+        .count();
+    if occupied_count != BUILDING_COUNT {
+        eprintln!(
+            "benchmark setup has {occupied_count} occupied buildings; expected {BUILDING_COUNT}"
+        );
+        std::process::exit(1);
+    }
+
+    // Freeze lifecycle progression so the edit and idle measurements are not contaminated by
+    // construction/upgrade events. ApplyCommands and service recomputation remain active.
+    app.world_mut()
+        .resource_mut::<SimulationRunning>()
+        .set_running(false);
+    app.world_mut().run_schedule(FixedUpdate);
+
     let roads = app.world().resource::<RoadNetwork>();
     let segment_to_remove: SegmentId = roads
         .segments()
@@ -126,7 +149,8 @@ fn main() {
     app.world_mut().run_schedule(FixedUpdate);
     let edit_elapsed = edit_started.elapsed();
 
-    // Consume any follow-up messages from the edit before measuring the no-op tick.
+    // Consume any follow-up messages from the edit and warm the paused no-op path.
+    app.world_mut().run_schedule(FixedUpdate);
     app.world_mut().run_schedule(FixedUpdate);
     let idle_started = Instant::now();
     app.world_mut().run_schedule(FixedUpdate);
@@ -148,6 +172,7 @@ fn main() {
     println!("Bekratos City M3 services benchmark (release)");
     println!("roads_before_edit={before_segments} expected={ROAD_COUNT}");
     println!("houses={building_count} expected={BUILDING_COUNT}");
+    println!("occupied_houses={occupied_count} expected={BUILDING_COUNT}");
     println!("facilities={facility_count} expected={FACILITY_COUNT}");
     println!(
         "building_ticks={ticks} setup_seconds={:.3}",
@@ -179,6 +204,7 @@ fn main() {
     );
 
     if building_count != BUILDING_COUNT
+        || occupied_count != BUILDING_COUNT
         || facility_count != FACILITY_COUNT
         || before_segments != ROAD_COUNT
     {
