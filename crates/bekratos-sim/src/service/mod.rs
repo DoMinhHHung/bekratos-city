@@ -11,8 +11,9 @@ use crate::{
     building::{BuildingStage, BuildingState},
     facility::{
         FacilityCatalog, FacilityKind, FacilityState, RoadAccess, RoadAccessIndex, RoadAdjacency,
-        RoadDistanceMap, build_road_access_index, road_access_with_index, road_adjacency,
-        road_distances_from_access_with_adjacency, update_road_access_index,
+        RoadDistanceMap, RoadSegmentSnapshot, build_road_access_index, road_access_with_index,
+        road_adjacency, road_distances_from_access_with_adjacency, update_road_access_index,
+        update_road_adjacency,
     },
     road::{NodeId, RoadNetwork, SegmentId},
     schedule::SimulationSet,
@@ -51,8 +52,7 @@ pub struct ServiceState {
     cell_components: BTreeMap<CellId, NodeId>,
     cell_access: BTreeMap<CellId, RoadAccess>,
     component_cells: BTreeMap<NodeId, BTreeSet<CellId>>,
-    segment_snapshot:
-        BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
+    segment_snapshot: RoadSegmentSnapshot,
     last_road_revision: Option<u64>,
     road_adjacency: Option<(u64, RoadAdjacency)>,
     road_access_index: Option<(u64, RoadAccessIndex)>,
@@ -130,9 +130,7 @@ fn node_components(roads: &RoadNetwork) -> BTreeMap<NodeId, NodeId> {
     components
 }
 
-fn current_segment_snapshot(
-    roads: &RoadNetwork,
-) -> BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)> {
+fn current_segment_snapshot(roads: &RoadNetwork) -> RoadSegmentSnapshot {
     roads
         .segments()
         .map(|segment| {
@@ -153,8 +151,8 @@ fn current_segment_snapshot(
 }
 
 fn changed_segment_ids(
-    previous: &BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
-    current: &BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
+    previous: &RoadSegmentSnapshot,
+    current: &RoadSegmentSnapshot,
 ) -> Vec<SegmentId> {
     let mut previous_iter = previous.iter();
     let mut current_iter = current.iter();
@@ -432,8 +430,21 @@ fn recompute_services(
             &changed_segments,
             rebuild_all_access,
         );
+        let rebuild_all_adjacency = state.road_adjacency.is_none();
+        let mut adjacency = state
+            .road_adjacency
+            .take()
+            .map(|(_, adjacency)| adjacency)
+            .unwrap_or_default();
+        update_road_adjacency(
+            &mut adjacency,
+            &roads,
+            &state.segment_snapshot,
+            &changed_segments,
+            rebuild_all_adjacency,
+        );
+        state.road_adjacency = Some((roads.revision(), adjacency));
         state.provider_distance_cache.clear();
-        state.road_adjacency = Some((roads.revision(), road_adjacency(&roads)));
         rebuild_topology_cache(
             &roads,
             (&buildings, &facilities),
