@@ -37,7 +37,7 @@ fn main() {
 
     let mut command_id = 1_u64;
     for row in ROWS.iter().copied() {
-        let z_mm = (row - 2) * 8_000;
+        let z_mm = row * 8_000;
         for segment in 0..SEGMENTS_PER_ROW {
             let start_x = -4_000_000 + segment as i64 * 8_000;
             app.world_mut().write_message(RoadCommand::BuildStraight {
@@ -77,15 +77,15 @@ fn main() {
     for (row_index, row) in ROWS.iter().copied().enumerate() {
         app.world_mut().write_message(ZoneCommand::SetZone {
             id: ZoneCommandId::new(10_000 + row_index as u64),
-            from: CellId::new(-500, row),
-            to: CellId::new(HOUSES_PER_ROW - 501, row),
+            from: CellId::new(-500, row + 2),
+            to: CellId::new(HOUSES_PER_ROW - 501, row + 2),
             category: ZoneCategory::Residential,
             density: ZoneDensity::Low,
         });
         for (facility, definition_id) in FACILITY_DEFINITIONS.iter().enumerate() {
             app.world_mut().write_message(FacilityCommand::Place {
                 id: FacilityCommandId::new(20_000 + command_id),
-                cell: CellId::new(-500 + facility as i64 * 50, row - 1),
+                cell: CellId::new(-500 + facility as i64 * 50, row + 1),
                 definition_id: (*definition_id).to_owned(),
             });
             command_id += 1;
