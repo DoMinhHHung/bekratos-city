@@ -77,7 +77,6 @@ struct FacilityPreviewResources<'a> {
     facilities: &'a FacilityState,
 }
 
-
 #[derive(Debug, Clone)]
 struct ZonePreviewCache {
     from: CellId,
@@ -959,7 +958,8 @@ mod tests {
     };
 
     use super::{
-        RoadToolMode, RoadToolState, cancel_in_progress_action, facility_cell_is_valid,
+        FacilityPreviewResources, RoadToolMode, RoadToolState, cancel_in_progress_action,
+        facility_cell_is_valid,
         handle_facility_mouse_actions, handle_mouse_actions, handle_tool_shortcuts,
         handle_zone_mouse_actions, nearest_segment_within_remove_radius,
         next_facility_definition_id, ray_to_world_pos, read_road_command_results,
