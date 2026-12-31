@@ -36,10 +36,14 @@ struct CellVisualAssets {
 }
 
 #[derive(Component)]
-struct ZoneCellVisual(CellId);
+struct ZoneCellVisual(
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the projection tests"))] CellId,
+);
 
 #[derive(Component)]
-struct BuildingCellVisual(CellId);
+struct BuildingCellVisual(
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the projection tests"))] CellId,
+);
 
 pub(super) struct CellVisualPlugin;
 

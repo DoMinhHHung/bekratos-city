@@ -504,7 +504,8 @@ fn draw_zone_preview(gizmos: &mut Gizmos, preview: &ZonePreviewCache) {
             let min_z = z as f32 * CELL_SIZE_MM as f32 / 1_000.0;
             let max_x = min_x + CELL_SIZE_MM as f32 / 1_000.0;
             let max_z = min_z + CELL_SIZE_MM as f32 / 1_000.0;
-            let color = if eligible.contains(&cell) {
+            let color = // Sorted by `x`, then `z`, which is the `CellId` order.
+            if eligible.binary_search(&cell).is_ok() {
                 Color::srgb(0.15, 0.9, 0.3)
             } else {
                 Color::srgb(0.95, 0.15, 0.1)
