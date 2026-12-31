@@ -494,14 +494,94 @@ fn segment_distance_fraction(
 #[derive(Debug, Clone, Default)]
 pub(crate) struct RoadAccessIndex {
     by_cell_x: BTreeMap<i64, Vec<SegmentId>>,
+    columns_by_segment: BTreeMap<SegmentId, Vec<i64>>,
 }
 
-/// Builds a one-dimensional segment index expanded by the 24 m access radius.
-/// The per-cell query then inspects only segments whose expanded X bounds reach that cell.
-pub(crate) fn build_road_access_index(roads: &RoadNetwork) -> RoadAccessIndex {
+fn segment_access_columns(start: WorldPos, end: WorldPos) -> Vec<i64> {
     const ACCESS_RADIUS_MM: i128 = 24_000;
     let cell_size = i128::from(crate::zoning::CELL_SIZE_MM);
     let half_cell = cell_size / 2;
+    let min_x = ((i128::from(start.x.min(end.x)) - ACCESS_RADIUS_MM - half_cell)
+        .div_euclid(cell_size))
+    .clamp(-2_000, 1_999) as i64;
+    let max_x = ((i128::from(start.x.max(end.x)) + ACCESS_RADIUS_MM - half_cell)
+        .div_euclid(cell_size))
+    .clamp(-2_000, 1_999) as i64;
+    (min_x..=max_x).collect()
+}
+
+fn insert_segment_access_index(
+    index: &mut RoadAccessIndex,
+    segment_id: SegmentId,
+    start: WorldPos,
+    end: WorldPos,
+) {
+    let columns = segment_access_columns(start, end);
+    for &cell_x in &columns {
+        let segment_ids = index.by_cell_x.entry(cell_x).or_default();
+        if let Err(position) = segment_ids.binary_search(&segment_id) {
+            segment_ids.insert(position, segment_id);
+        }
+    }
+    index.columns_by_segment.insert(segment_id, columns);
+}
+
+/// Rebuilds the index only for the initial snapshot; later revisions replace only changed segments.
+pub(crate) fn update_road_access_index(
+    index: &mut RoadAccessIndex,
+    roads: &RoadNetwork,
+    changed_segments: &[SegmentId],
+    rebuild_all: bool,
+) {
+    if rebuild_all {
+        *index = RoadAccessIndex::default();
+        for segment in roads.segments() {
+            let start = roads
+                .node(segment.start_node())
+                .expect("segment start node exists")
+                .position();
+            let end = roads
+                .node(segment.end_node())
+                .expect("segment end node exists")
+                .position();
+            insert_segment_access_index(index, segment.id(), start, end);
+        }
+        return;
+    }
+
+    for segment_id in changed_segments {
+        if let Some(columns) = index.columns_by_segment.remove(segment_id) {
+            for cell_x in columns {
+                let remove_column = if let Some(segment_ids) = index.by_cell_x.get_mut(&cell_x) {
+                    if let Ok(position) = segment_ids.binary_search(segment_id) {
+                        segment_ids.remove(position);
+                    }
+                    segment_ids.is_empty()
+                } else {
+                    false
+                };
+                if remove_column {
+                    index.by_cell_x.remove(&cell_x);
+                }
+            }
+        }
+
+        if let Some(segment) = roads.segment(*segment_id) {
+            let start = roads
+                .node(segment.start_node())
+                .expect("segment start node exists")
+                .position();
+            let end = roads
+                .node(segment.end_node())
+                .expect("segment end node exists")
+                .position();
+            insert_segment_access_index(index, *segment_id, start, end);
+        }
+    }
+}
+
+/// Builds an index from cell columns to candidate finite road segments expanded by 24 m.
+pub(crate) fn build_road_access_index(roads: &RoadNetwork) -> RoadAccessIndex {
     let mut index = RoadAccessIndex::default();
     for segment in roads.segments() {
         let start = roads
@@ -512,19 +592,7 @@ pub(crate) fn build_road_access_index(roads: &RoadNetwork) -> RoadAccessIndex {
             .node(segment.end_node())
             .expect("segment end node exists")
             .position();
-        let min_x = ((i128::from(start.x.min(end.x)) - ACCESS_RADIUS_MM - half_cell)
-            .div_euclid(cell_size))
-        .clamp(-2_000, 1_999) as i64;
-        let max_x = ((i128::from(start.x.max(end.x)) + ACCESS_RADIUS_MM - half_cell)
-            .div_euclid(cell_size))
-        .clamp(-2_000, 1_999) as i64;
-        for cell_x in min_x..=max_x {
-            index
-                .by_cell_x
-                .entry(cell_x)
-                .or_default()
-                .push(segment.id());
-        }
+        insert_segment_access_index(&mut index, segment.id(), start, end);
     }
     index
 }
