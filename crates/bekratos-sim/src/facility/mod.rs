@@ -309,8 +309,7 @@ impl Plugin for FacilityPlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    apply_facility_commands
-                        .after(crate::zoning::process_zone_commands),
+                    apply_facility_commands.after(crate::zoning::process_zone_commands),
                     update_facility_command_messages,
                 )
                     .chain()
@@ -393,7 +392,6 @@ fn apply_facility_commands(
     }
 }
 
-
 /// Road attachment for a cell or facility, measured from the segment's stored start node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoadAccess {
@@ -417,8 +415,7 @@ impl DistanceFraction {
         left_whole.cmp(&right_whole).then_with(|| {
             let left_remainder = self.numerator % self.denominator;
             let right_remainder = other.numerator % other.denominator;
-            (left_remainder * other.denominator)
-                .cmp(&(right_remainder * self.denominator))
+            (left_remainder * other.denominator).cmp(&(right_remainder * self.denominator))
         })
     }
 }
@@ -493,10 +490,7 @@ fn segment_distance_fraction(
 
 /// Finds the nearest finite road segment within an inclusive radius. Exact rational distance
 /// comparison is used for interior projections; ties are resolved by SegmentId.
-pub fn road_access(
-    cell: CellId,
-    roads: &RoadNetwork,
-) -> Option<RoadAccess> {
+pub fn road_access(cell: CellId, roads: &RoadNetwork) -> Option<RoadAccess> {
     const ACCESS_RADIUS_MM: u64 = 24_000;
     let point = crate::road::WorldPos::new(
         cell.x
@@ -512,8 +506,7 @@ pub fn road_access(
     for segment in roads.segments() {
         let start = roads.node(segment.start_node())?.position();
         let end = roads.node(segment.end_node())?.position();
-        let Some((distance, offset_mm, length_mm)) =
-            segment_distance_fraction(point, start, end)
+        let Some((distance, offset_mm, length_mm)) = segment_distance_fraction(point, start, end)
         else {
             continue;
         };
