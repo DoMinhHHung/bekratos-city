@@ -224,7 +224,7 @@ mod tests {
             density: ZoneDensity::Low,
         });
         app.world_mut().run_schedule(FixedUpdate);
-        app.update();
+        app.world_mut().run_schedule(Update);
     }
 
     fn zone_visual_cells(app: &mut App) -> BTreeSet<CellId> {
