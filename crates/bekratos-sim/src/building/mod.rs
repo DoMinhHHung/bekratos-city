@@ -8,7 +8,7 @@ use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use serde::Deserialize;
 
-use crate::schedule::{SimulationClock, SimulationSet};
+use crate::{schedule::{SimulationClock, SimulationSet}, service::ServiceState};
 use crate::zoning::{CellChanged, CellId, Zone, ZoneCategory, ZoneDensity, ZoningState};
 
 const CATALOG_VERSION: u32 = 1;
@@ -276,11 +276,12 @@ impl Plugin for BuildingPlugin {
     }
 }
 
-fn advance_buildings(
+pub(crate) fn advance_buildings(
     mut state: ResMut<BuildingState>,
     zones: Res<ZoningState>,
     catalog: Option<Res<BuildingCatalog>>,
     clock: Res<SimulationClock>,
+    services: Res<ServiceState>,
     mut changed: MessageWriter<CellChanged>,
 ) {
     let Some(catalog) = catalog else {
@@ -311,6 +312,10 @@ fn advance_buildings(
                 }
             }
             BuildingStage::Occupied => {
+                if !services.utilities_satisfied(cell) {
+                    state.schedule(cell, tick.saturating_add(100));
+                    continue;
+                }
                 let next_level = current.definition.level.saturating_add(1);
                 let Some(next_definition) = catalog
                     .select(
