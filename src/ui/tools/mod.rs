@@ -68,6 +68,16 @@ struct FacilityPreviewCache {
     valid: bool,
 }
 
+#[derive(Clone, Copy)]
+struct FacilityPreviewResources<'a> {
+    catalog: Option<&'a FacilityCatalog>,
+    roads: &'a RoadNetwork,
+    zones: &'a ZoningState,
+    buildings: &'a BuildingState,
+    facilities: &'a FacilityState,
+}
+
+
 #[derive(Debug, Clone)]
 struct ZonePreviewCache {
     from: CellId,
@@ -166,12 +176,17 @@ impl RoadToolState {
                 format!("Zone command #{} rejected: {error:?}", id.get())
             }
         };
-        let facility_command = match (self.latest_facility_command_id, self.latest_facility_result) {
+        let facility_command = match (self.latest_facility_command_id, self.latest_facility_result)
+        {
             (None, _) => "Last facility command: none".to_owned(),
             (Some(id), None) => format!("Facility command #{}: pending", id.get()),
             (Some(id), Some(Ok(()))) => format!("Facility command #{}: accepted", id.get()),
             (Some(id), Some(Err(error))) => {
-                format!("Facility command #{} rejected: {}", id.get(), facility_error_name(error))
+                format!(
+                    "Facility command #{} rejected: {}",
+                    id.get(),
+                    facility_error_name(error)
+                )
             }
         };
         format!(
@@ -293,12 +308,13 @@ fn handle_tool_shortcuts(
         state.mode = RoadToolMode::FacilityRemove;
         cancel_in_progress_action(&mut state);
     }
-    if keys.just_pressed(KeyCode::Tab) && state.mode == RoadToolMode::FacilityPlace {
-        if let Some(catalog) = catalog.as_deref() {
-            state.selected_facility_id =
-                next_facility_definition_id(catalog, state.selected_facility_id.as_deref());
-            state.facility_preview = None;
-        }
+    if keys.just_pressed(KeyCode::Tab)
+        && state.mode == RoadToolMode::FacilityPlace
+        && let Some(catalog) = catalog.as_deref()
+    {
+        state.selected_facility_id =
+            next_facility_definition_id(catalog, state.selected_facility_id.as_deref());
+        state.facility_preview = None;
     }
     if keys.just_pressed(KeyCode::KeyV) {
         state.zone_density = match state.zone_density {
@@ -448,10 +464,7 @@ fn handle_zone_mouse_actions(
     }
 }
 
-fn next_facility_definition_id(
-    catalog: &FacilityCatalog,
-    current: Option<&str>,
-) -> Option<String> {
+fn next_facility_definition_id(catalog: &FacilityCatalog, current: Option<&str>) -> Option<String> {
     let ids = catalog.facilities().keys().collect::<Vec<_>>();
     if ids.is_empty() {
         return None;
@@ -466,24 +479,22 @@ fn facility_cell_is_valid(
     mode: RoadToolMode,
     cell: CellId,
     definition_id: Option<&str>,
-    catalog: Option<&FacilityCatalog>,
-    roads: &RoadNetwork,
-    zones: &ZoningState,
-    buildings: &BuildingState,
-    facilities: &FacilityState,
+    resources: FacilityPreviewResources<'_>,
 ) -> bool {
     match mode {
         RoadToolMode::FacilityPlace => {
             cell.is_within_world_bounds()
                 && definition_id.is_some_and(|id| {
-                    catalog.is_some_and(|catalog| catalog.definition(id).is_some())
+                    resources
+                        .catalog
+                        .is_some_and(|catalog| catalog.definition(id).is_some())
                 })
-                && can_zone(cell, roads)
-                && zones.zone(cell).is_none()
-                && buildings.building(cell).is_none()
-                && !facilities.contains(cell)
+                && can_zone(cell, resources.roads)
+                && resources.zones.zone(cell).is_none()
+                && resources.buildings.building(cell).is_none()
+                && !resources.facilities.contains(cell)
         }
-        RoadToolMode::FacilityRemove => facilities.contains(cell),
+        RoadToolMode::FacilityRemove => resources.facilities.contains(cell),
         RoadToolMode::Build
         | RoadToolMode::Remove
         | RoadToolMode::ZoneResidential
@@ -561,13 +572,8 @@ fn read_facility_command_results(
 ) {
     for result in results.read() {
         if state.latest_facility_command_id == Some(result.command_id) {
-            state.latest_facility_result = Some(
-                result
-                    .result
-                    .as_ref()
-                    .map(|_| ())
-                    .map_err(|error| *error),
-            );
+            state.latest_facility_result =
+                Some(result.result.as_ref().map(|_| ()).map_err(|error| *error));
         }
     }
 }
@@ -620,11 +626,13 @@ fn update_build_preview(
                 state.mode,
                 cell,
                 definition_id.as_deref(),
-                catalog.as_deref(),
-                &network,
-                &zones,
-                &buildings,
-                &facilities,
+                FacilityPreviewResources {
+                    catalog: catalog.as_deref(),
+                    roads: &network,
+                    zones: &zones,
+                    buildings: &buildings,
+                    facilities: &facilities,
+                },
             );
             state.facility_preview = Some(FacilityPreviewCache {
                 mode: state.mode,
@@ -953,9 +961,9 @@ mod tests {
     use super::{
         RoadToolMode, RoadToolState, cancel_in_progress_action, facility_cell_is_valid,
         handle_facility_mouse_actions, handle_mouse_actions, handle_tool_shortcuts,
-        handle_zone_mouse_actions, nearest_segment_within_remove_radius, next_facility_definition_id,
-        ray_to_world_pos, read_road_command_results, update_cursor_from_camera,
-        within_remove_radius,
+        handle_zone_mouse_actions, nearest_segment_within_remove_radius,
+        next_facility_definition_id, ray_to_world_pos, read_road_command_results,
+        update_cursor_from_camera, within_remove_radius,
     };
 
     #[derive(Resource, Default)]
@@ -1410,10 +1418,9 @@ mod tests {
 
     #[test]
     fn facility_tab_wraps_to_first_definition() {
-        let catalog = parse_facility_catalog(include_str!(
-            "../../../assets/services/facilities.ron"
-        ))
-        .unwrap();
+        let catalog =
+            parse_facility_catalog(include_str!("../../../assets/services/facilities.ron"))
+                .unwrap();
         assert_eq!(
             next_facility_definition_id(&catalog, Some("water_plant")).as_deref(),
             Some("clinic")
@@ -1454,7 +1461,10 @@ mod tests {
                 && definition_id == "electricity_plant"
         ));
         let state = app.world().resource::<RoadToolState>();
-        assert_eq!(state.latest_facility_command_id, Some(FacilityCommandId::new(1)));
+        assert_eq!(
+            state.latest_facility_command_id,
+            Some(FacilityCommandId::new(1))
+        );
         assert!(state.latest_facility_result.is_none());
     }
 
@@ -1481,7 +1491,12 @@ mod tests {
         app.update();
 
         assert!(app.world().resource::<SeenFacilityCommands>().0.is_empty());
-        assert!(app.world().resource::<RoadToolState>().latest_facility_command_id.is_none());
+        assert!(
+            app.world()
+                .resource::<RoadToolState>()
+                .latest_facility_command_id
+                .is_none()
+        );
     }
 
     #[test]
@@ -1502,15 +1517,18 @@ mod tests {
 
         let cell = CellId::new(0, 2);
         let world = app.world();
+        let resources = FacilityPreviewResources {
+            catalog: Some(world.resource::<crate::simulation::facility::FacilityCatalog>()),
+            roads: world.resource::<RoadNetwork>(),
+            zones: world.resource::<crate::simulation::zoning::ZoningState>(),
+            buildings: world.resource::<crate::simulation::building::BuildingState>(),
+            facilities: world.resource::<crate::simulation::facility::FacilityState>(),
+        };
         let valid = facility_cell_is_valid(
             RoadToolMode::FacilityPlace,
             cell,
             Some("electricity_plant"),
-            Some(world.resource::<crate::simulation::facility::FacilityCatalog>()),
-            world.resource::<RoadNetwork>(),
-            world.resource::<crate::simulation::zoning::ZoningState>(),
-            world.resource::<crate::simulation::building::BuildingState>(),
-            world.resource::<crate::simulation::facility::FacilityState>(),
+            resources,
         );
         assert!(valid);
 
@@ -1518,11 +1536,7 @@ mod tests {
             RoadToolMode::FacilityPlace,
             cell,
             Some("not_in_catalog"),
-            Some(world.resource::<crate::simulation::facility::FacilityCatalog>()),
-            world.resource::<RoadNetwork>(),
-            world.resource::<crate::simulation::zoning::ZoningState>(),
-            world.resource::<crate::simulation::building::BuildingState>(),
-            world.resource::<crate::simulation::facility::FacilityState>(),
+            resources,
         );
         assert!(!invalid_definition);
     }
