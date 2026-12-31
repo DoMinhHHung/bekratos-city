@@ -881,6 +881,22 @@ mod tests {
     }
 
     #[test]
+    fn indexed_road_access_matches_full_segment_scan() {
+        let (roads, _) = test_road_chain();
+        let index = build_road_access_index(&roads);
+        for x in -12..=24 {
+            for z in -8..=8 {
+                let cell = crate::zoning::CellId::new(x, z);
+                assert_eq!(
+                    road_access_with_index(cell, &roads, &index),
+                    road_access(cell, &roads),
+                    "indexed access mismatch for cell {cell:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn bounded_dijkstra_stops_expanding_at_the_inclusive_limit() {
         let (roads, adjacency) = test_road_chain();
         let nodes = roads.nodes().map(|node| node.id()).collect::<Vec<_>>();
