@@ -599,6 +599,53 @@ pub fn shortest_node_distances(
     distances
 }
 
+/// Reusable shortest-path maps from both endpoints of one facility access segment.
+pub struct RoadDistanceMap {
+    source: RoadAccess,
+    from_start: BTreeMap<crate::road::NodeId, u64>,
+    from_end: BTreeMap<crate::road::NodeId, u64>,
+}
+
+impl RoadDistanceMap {
+    /// Shortest road distance to another access point, including direct travel on a shared segment.
+    pub fn distance_to(&self, target: RoadAccess) -> Option<u64> {
+        let mut best = (self.source.segment_id == target.segment_id)
+            .then(|| self.source.offset_mm.abs_diff(target.offset_mm));
+        for (distances, source_offset) in [
+            (&self.from_start, self.source.offset_mm),
+            (
+                &self.from_end,
+                self.source.length_mm.saturating_sub(self.source.offset_mm),
+            ),
+        ] {
+            for (node, target_offset) in [
+                (target.start_node, target.offset_mm),
+                (
+                    target.end_node,
+                    target.length_mm.saturating_sub(target.offset_mm),
+                ),
+            ] {
+                if let Some(path) = distances.get(&node) {
+                    let total = source_offset
+                        .saturating_add(*path)
+                        .saturating_add(target_offset);
+                    best = Some(best.map_or(total, |current: u64| current.min(total)));
+                }
+            }
+        }
+        best
+    }
+}
+
+/// Precomputes Dijkstra maps once per source access point for reuse across many targets.
+pub fn road_distances_from_access(roads: &RoadNetwork, source: RoadAccess) -> RoadDistanceMap {
+    RoadDistanceMap {
+        source,
+        from_start: shortest_node_distances(roads, source.start_node),
+        from_end: shortest_node_distances(roads, source.end_node),
+    }
+}
+
 /// Shortest route distance between two road attachments, including same-segment travel.
 pub fn road_distance(roads: &RoadNetwork, first: RoadAccess, second: RoadAccess) -> Option<u64> {
     if first.segment_id == second.segment_id {
