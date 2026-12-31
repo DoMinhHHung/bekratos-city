@@ -631,12 +631,14 @@ mod tests {
             RoadCommand, RoadCommandId, RoadCommandResult, RoadNetwork, RoadTypeId, SegmentId,
             WorldPos,
         },
+        zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity},
     };
 
     use super::{
         RoadToolMode, RoadToolState, cancel_in_progress_action, handle_mouse_actions,
-        handle_tool_shortcuts, nearest_segment_within_remove_radius, ray_to_world_pos,
-        read_road_command_results, update_cursor_from_camera, within_remove_radius,
+        handle_tool_shortcuts, handle_zone_mouse_actions, nearest_segment_within_remove_radius,
+        ray_to_world_pos, read_road_command_results, update_cursor_from_camera,
+        within_remove_radius,
     };
 
     #[derive(Resource, Default)]
@@ -644,6 +646,9 @@ mod tests {
 
     #[derive(Resource, Default)]
     struct SeenResults(Vec<RoadCommandResult>);
+
+    #[derive(Resource, Default)]
+    struct SeenZoneCommands(Vec<ZoneCommand>);
 
     fn capture_commands(mut reader: MessageReader<RoadCommand>, mut seen: ResMut<SeenCommands>) {
         seen.0.extend(reader.read().copied());
@@ -654,6 +659,13 @@ mod tests {
         mut seen: ResMut<SeenResults>,
     ) {
         seen.0.extend(reader.read().cloned());
+    }
+
+    fn capture_zone_commands(
+        mut reader: MessageReader<ZoneCommand>,
+        mut seen: ResMut<SeenZoneCommands>,
+    ) {
+        seen.0.extend(reader.read().copied());
     }
 
     #[test]
@@ -897,6 +909,67 @@ mod tests {
             Some(Ok(()))
         );
         assert_eq!(app.world().resource::<RoadNetwork>().segments().count(), 1);
+    }
+
+    #[test]
+    fn zone_drag_release_emits_exactly_one_rectangle_command() {
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin);
+        app.init_resource::<RoadToolState>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<SeenZoneCommands>();
+        app.add_systems(Update, (handle_zone_mouse_actions, capture_zone_commands).chain());
+        {
+            let mut state = app.world_mut().resource_mut::<RoadToolState>();
+            state.mode = RoadToolMode::ZoneResidential;
+            state.zone_density = ZoneDensity::High;
+            state.cursor = Some(WorldPos::new(-1, 0, 8_001));
+        }
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        app.world_mut().run_schedule(Update);
+        assert!(app.world().resource::<SeenZoneCommands>().0.is_empty());
+
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+        app.world_mut().resource_mut::<RoadToolState>().cursor = Some(WorldPos::new(16_001, 0, 24_001));
+        app.world_mut().run_schedule(Update);
+
+        let commands = &app.world().resource::<SeenZoneCommands>().0;
+        assert_eq!(commands.len(), 1);
+        assert!(matches!(
+            commands[0],
+            ZoneCommand::SetZone {
+                id,
+                from,
+                to,
+                category: ZoneCategory::Residential,
+                density: ZoneDensity::High,
+            } if id == ZoneCommandId::new(1)
+                && from == CellId::new(0, 1)
+                && to == CellId::new(2, 3)
+        ));
+    }
+
+    #[test]
+    fn cancelling_zone_drag_emits_no_command() {
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin);
+        app.init_resource::<RoadToolState>();
+        app.init_resource::<ButtonInput<MouseButton>>();
+        app.init_resource::<SeenZoneCommands>();
+        app.add_systems(Update, (handle_zone_mouse_actions, capture_zone_commands).chain());
+        {
+            let mut state = app.world_mut().resource_mut::<RoadToolState>();
+            state.mode = RoadToolMode::ZoneClear;
+            state.cursor = Some(WorldPos::new(0, 0, 0));
+        }
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        app.world_mut().run_schedule(Update);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+        app.world_mut().run_schedule(Update);
+
+        assert!(app.world().resource::<RoadToolState>().zone_drag_start.is_none());
+        assert!(app.world().resource::<SeenZoneCommands>().0.is_empty());
     }
 
     #[test]
