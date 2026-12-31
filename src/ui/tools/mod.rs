@@ -11,8 +11,8 @@ use crate::simulation::{
         SegmentId, WorldPos,
     },
     zoning::{
-        CELL_SIZE_MM, CellId, ZoneCategory, ZoneCommand, ZoneCommandError, ZoneCommandId,
-        ZoneCommandResult, ZoneDensity, zoneable_cells, MAX_ZONE_COMMAND_CELLS,
+        CELL_SIZE_MM, CellId, MAX_ZONE_COMMAND_CELLS, ZoneCategory, ZoneCommand, ZoneCommandError,
+        ZoneCommandId, ZoneCommandResult, ZoneDensity, zoneable_cells,
     },
 };
 
@@ -417,9 +417,8 @@ fn update_build_preview(
                 to: max,
                 revision,
                 eligible: if state.mode == RoadToolMode::ZoneClear {
-                    let side = |low: i64, high: i64| {
-                        (i128::from(high) - i128::from(low) + 1) as u128
-                    };
+                    let side =
+                        |low: i64, high: i64| (i128::from(high) - i128::from(low) + 1) as u128;
                     let area = side(min.x, max.x).saturating_mul(side(min.z, max.z));
                     (area <= u128::from(MAX_ZONE_COMMAND_CELLS)).then(|| {
                         (min.x..=max.x)
@@ -1026,16 +1025,25 @@ mod tests {
         app.init_resource::<RoadToolState>();
         app.init_resource::<ButtonInput<MouseButton>>();
         app.init_resource::<SeenZoneCommands>();
-        app.add_systems(Update, (handle_zone_mouse_actions, capture_zone_commands).chain());
+        app.add_systems(
+            Update,
+            (handle_zone_mouse_actions, capture_zone_commands).chain(),
+        );
         {
             let mut state = app.world_mut().resource_mut::<RoadToolState>();
             state.mode = RoadToolMode::ZoneClear;
             state.cursor = Some(WorldPos::new(0, 0, 0));
         }
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
         app.world_mut().run_schedule(Update);
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Right);
