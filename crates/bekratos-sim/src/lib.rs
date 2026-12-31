@@ -10,6 +10,7 @@ use bevy_app::{App, Plugin};
 pub mod building;
 pub mod citizen;
 pub mod economy;
+pub mod facility;
 pub mod road;
 pub mod schedule;
 pub mod service;
@@ -28,6 +29,7 @@ impl Plugin for SimulationPlugin {
             road::RoadPlugin,
             zoning::ZoningPlugin,
             building::BuildingPlugin,
+            facility::FacilityPlugin,
             citizen::CitizenPlugin,
             traffic::TrafficPlugin,
             utility::UtilityPlugin,
