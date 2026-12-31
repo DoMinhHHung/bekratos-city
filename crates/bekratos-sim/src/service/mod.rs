@@ -368,6 +368,24 @@ fn recompute_services(
         .read()
         .map(|change| change.0)
         .collect::<BTreeSet<_>>();
+    let Some(catalog) = catalog else {
+        if state.enabled || state.last_road_revision.is_some() {
+            state.enabled = false;
+            state.utilities.clear();
+            state.coverage.clear();
+            state.provider_by_service.clear();
+            state.node_components.clear();
+            state.cell_components.clear();
+            state.cell_access.clear();
+            state.component_cells.clear();
+            state.segment_snapshot.clear();
+            state.last_road_revision = None;
+            state.road_adjacency = None;
+            state.road_access_index = None;
+            state.provider_distance_cache.clear();
+        }
+        return;
+    };
     let road_revision_changed = state.last_road_revision != Some(roads.revision());
     let access_index = if road_revision_changed {
         build_road_access_index(&roads)
@@ -413,23 +431,6 @@ fn recompute_services(
     if dirty.is_empty() {
         return;
     }
-    let Some(catalog) = catalog else {
-        state.enabled = false;
-        for component in &dirty {
-            let cells = state
-                .component_cells
-                .get(component)
-                .map(|cells| cells.iter().copied().collect::<Vec<_>>())
-                .unwrap_or_default();
-            for cell in cells {
-                state.utilities.remove(&cell);
-                state.coverage.remove(&cell);
-                state.provider_by_service.remove(&cell);
-            }
-        }
-        return;
-    };
-
     state.enabled = true;
     if state
         .road_adjacency
