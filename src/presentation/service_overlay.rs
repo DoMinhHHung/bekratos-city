@@ -230,6 +230,96 @@ mod tests {
     use crate::simulation::service::{ServiceCoverage, UtilityAllocation};
 
     #[test]
+    fn overlay_projection_uses_shared_assets_and_tracks_service_state() {
+        use bevy::app::FixedUpdate;
+        use bevy::prelude::*;
+        use crate::simulation::{
+            SimulationPlugin,
+            building::parse_catalog,
+            facility::parse_facility_catalog,
+            road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos},
+            service::{ServiceState},
+            zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity},
+        };
+
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin);
+        app.insert_resource(
+            parse_catalog(include_str!("../../assets/buildings/catalog.ron")).unwrap(),
+        );
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../assets/services/facilities.ron")).unwrap(),
+        );
+        app.insert_resource(Assets::<Mesh>::default());
+        app.insert_resource(Assets::<StandardMaterial>::default());
+        app.insert_resource(ServiceOverlayMode::Utilities);
+        app.init_resource::<OverlayIndex>();
+        app.add_systems(Startup, create_overlay_assets);
+        app.add_systems(Update, sync_service_overlay);
+        app.world_mut().run_schedule(Startup);
+
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(1),
+            start: WorldPos::new(-40_000, 0, 0),
+            end: WorldPos::new(40_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().write_message(ZoneCommand::SetZone {
+            id: ZoneCommandId::new(2),
+            from: CellId::new(0, 2),
+            to: CellId::new(1, 2),
+            category: ZoneCategory::Residential,
+            density: ZoneDensity::Low,
+        });
+
+        for _ in 0..60 {
+            app.world_mut().run_schedule(FixedUpdate);
+            app.world_mut().run_schedule(Update);
+        }
+
+        let occupied = app
+            .world()
+            .resource::<crate::simulation::building::BuildingState>()
+            .buildings()
+            .iter()
+            .filter(|(_, building)| building.stage() == BuildingStage::Occupied)
+            .count();
+        assert_eq!(occupied, 2);
+        let services = app.world().resource::<ServiceState>();
+        assert!(services.utility_allocation(CellId::new(0, 2)).is_some());
+
+        let world = app.world_mut();
+        let mut visuals = world.query::<(&ServiceOverlayVisual, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>();
+        let initial = visuals.iter(world).map(|(visual, mesh, material)| {
+            (visual.0, mesh.id(), material.id())
+        }).collect::<Vec<_>>();
+        assert_eq!(initial.len(), 2);
+        assert!(initial.iter().all(|entry| entry.1 == initial[0].1));
+        assert!(initial.iter().all(|entry| entry.2 == initial[0].2));
+
+        app.world_mut()
+            .resource_mut::<ServiceOverlayMode>()
+            .cycle();
+        app.world_mut().run_schedule(Update);
+        let world = app.world_mut();
+        let mut visuals = world.query::<(&ServiceOverlayVisual, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>();
+        let service_view = visuals.iter(world).map(|(visual, mesh, material)| {
+            (visual.0, mesh.id(), material.id())
+        }).collect::<Vec<_>>();
+        assert_eq!(service_view.len(), 2);
+        assert!(service_view.iter().all(|entry| entry.1 == service_view[0].1));
+        assert!(service_view.iter().all(|entry| entry.2 == service_view[0].2));
+
+        app.world_mut()
+            .resource_mut::<ServiceOverlayMode>()
+            .cycle();
+        app.world_mut().run_schedule(Update);
+        let world = app.world_mut();
+        let mut visuals = world.query::<&ServiceOverlayVisual>();
+        assert_eq!(visuals.iter(world).count(), 0);
+    }
+
+    #[test]
     fn overlay_mode_cycles_off_utilities_services_and_back() {
         let mut mode = ServiceOverlayMode::Off;
         mode.cycle();
