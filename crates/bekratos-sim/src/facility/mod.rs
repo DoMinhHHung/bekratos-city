@@ -667,6 +667,8 @@ pub(crate) fn road_access_with_index(
 }
 
 pub(crate) type RoadAdjacency = BTreeMap<crate::road::NodeId, Vec<(crate::road::NodeId, u64)>>;
+pub(crate) type RoadSegmentSnapshot =
+    BTreeMap<SegmentId, (crate::road::NodeId, crate::road::NodeId, WorldPos, WorldPos)>;
 
 pub(crate) fn road_adjacency(roads: &RoadNetwork) -> RoadAdjacency {
     let mut adjacency = roads
@@ -695,9 +697,77 @@ pub(crate) fn road_adjacency(roads: &RoadNetwork) -> RoadAdjacency {
             .push((segment.start_node(), length));
     }
     for edges in adjacency.values_mut() {
-        edges.sort_unstable_by_key(|(node, _)| *node);
+        edges.sort_unstable();
     }
     adjacency
+}
+
+fn road_segment_length(start: WorldPos, end: WorldPos) -> u64 {
+    let dx = (i128::from(end.x) - i128::from(start.x)) as u64;
+    let dz = (i128::from(end.z) - i128::from(start.z)) as u64;
+    integer_sqrt(dx * dx + dz * dz)
+}
+
+/// Updates only the edges belonging to changed SegmentIds. Unchanged road adjacency is retained.
+pub(crate) fn update_road_adjacency(
+    adjacency: &mut RoadAdjacency,
+    roads: &RoadNetwork,
+    previous: &RoadSegmentSnapshot,
+    changed_segments: &[SegmentId],
+    rebuild_all: bool,
+) {
+    if rebuild_all {
+        *adjacency = road_adjacency(roads);
+        return;
+    }
+
+    let mut touched_nodes = BTreeSet::new();
+    for segment_id in changed_segments {
+        if let Some((start_node, end_node, start, end)) = previous.get(segment_id) {
+            let length = road_segment_length(*start, *end);
+            if let Some(edges) = adjacency.get_mut(start_node) {
+                if let Ok(position) = edges.binary_search(&(*end_node, length)) {
+                    edges.remove(position);
+                }
+            }
+            if let Some(edges) = adjacency.get_mut(end_node) {
+                if let Ok(position) = edges.binary_search(&(*start_node, length)) {
+                    edges.remove(position);
+                }
+            }
+            touched_nodes.insert(*start_node);
+            touched_nodes.insert(*end_node);
+        }
+
+        if let Some(segment) = roads.segment(*segment_id) {
+            let start_node = segment.start_node();
+            let end_node = segment.end_node();
+            let start = roads
+                .node(start_node)
+                .expect("segment start node exists")
+                .position();
+            let end = roads
+                .node(end_node)
+                .expect("segment end node exists")
+                .position();
+            let length = road_segment_length(start, end);
+            for (from, to) in [(start_node, end_node), (end_node, start_node)] {
+                let edges = adjacency.entry(from).or_default();
+                if let Err(position) = edges.binary_search(&(to, length)) {
+                    edges.insert(position, (to, length));
+                }
+                touched_nodes.insert(from);
+            }
+        }
+    }
+
+    for node in touched_nodes {
+        if roads.node(node).is_none() {
+            adjacency.remove(&node);
+        } else if let Some(edges) = adjacency.get_mut(&node) {
+            edges.retain(|(neighbor, _)| roads.node(*neighbor).is_some());
+        }
+    }
 }
 
 /// Deterministic Dijkstra. The ordered frontier is keyed by (distance, NodeId).
