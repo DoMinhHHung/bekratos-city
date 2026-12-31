@@ -62,7 +62,10 @@ struct OverlayIndex {
 
 #[derive(Component)]
 struct ServiceOverlayVisual(
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the overlay projection tests"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the overlay projection tests")
+    )]
     CellId,
 );
 
@@ -73,17 +76,11 @@ impl Plugin for ServiceOverlayPlugin {
         app.init_resource::<ServiceOverlayMode>()
             .init_resource::<OverlayIndex>()
             .add_systems(Startup, create_overlay_assets)
-            .add_systems(
-                Update,
-                (cycle_overlay_mode, sync_service_overlay).chain(),
-            );
+            .add_systems(Update, (cycle_overlay_mode, sync_service_overlay).chain());
     }
 }
 
-fn cycle_overlay_mode(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut mode: ResMut<ServiceOverlayMode>,
-) {
+fn cycle_overlay_mode(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<ServiceOverlayMode>) {
     if keys.just_pressed(KeyCode::KeyO) {
         mode.cycle();
     }
@@ -100,11 +97,26 @@ fn create_overlay_assets(
             .size(OVERLAY_SIZE_MM / 1_000.0, OVERLAY_SIZE_MM / 1_000.0),
     );
     let colors = [
-        (OverlayColor::UtilityFull, Color::srgba(0.08, 0.78, 0.22, 0.66)),
-        (OverlayColor::UtilityPartial, Color::srgba(0.98, 0.63, 0.08, 0.70)),
-        (OverlayColor::UtilityMissing, Color::srgba(0.88, 0.12, 0.10, 0.70)),
-        (OverlayColor::ServicePresent, Color::srgba(0.12, 0.42, 0.95, 0.68)),
-        (OverlayColor::ServiceMissing, Color::srgba(0.42, 0.44, 0.48, 0.48)),
+        (
+            OverlayColor::UtilityFull,
+            Color::srgba(0.08, 0.78, 0.22, 0.66),
+        ),
+        (
+            OverlayColor::UtilityPartial,
+            Color::srgba(0.98, 0.63, 0.08, 0.70),
+        ),
+        (
+            OverlayColor::UtilityMissing,
+            Color::srgba(0.88, 0.12, 0.10, 0.70),
+        ),
+        (
+            OverlayColor::ServicePresent,
+            Color::srgba(0.12, 0.42, 0.95, 0.68),
+        ),
+        (
+            OverlayColor::ServiceMissing,
+            Color::srgba(0.42, 0.44, 0.48, 0.48),
+        ),
     ];
     let materials = colors
         .into_iter()
@@ -141,13 +153,15 @@ fn service_overlay_color(
             Some(_) => OverlayColor::UtilityPartial,
             None => OverlayColor::UtilityMissing,
         }),
-        ServiceOverlayMode::Services => Some(if coverage.is_some_and(|value| {
-            value.police || value.fire || value.health || value.education
-        }) {
-            OverlayColor::ServicePresent
-        } else {
-            OverlayColor::ServiceMissing
-        }),
+        ServiceOverlayMode::Services => Some(
+            if coverage
+                .is_some_and(|value| value.police || value.fire || value.health || value.education)
+            {
+                OverlayColor::ServicePresent
+            } else {
+                OverlayColor::ServiceMissing
+            },
+        ),
     }
 }
 
@@ -165,8 +179,7 @@ fn sync_service_overlay(
         .map(|change| change.0)
         .collect::<std::collections::BTreeSet<_>>();
     let recomputations = services.recomputed_components();
-    let full_rebuild = mode.is_changed()
-        || recomputations != index.last_service_recomputations;
+    let full_rebuild = mode.is_changed() || recomputations != index.last_service_recomputations;
     index.last_service_recomputations = recomputations;
     if !full_rebuild && changed_cells.is_empty() {
         return;
@@ -234,9 +247,7 @@ fn sync_service_overlay(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        OverlayColor, ServiceOverlayMode, ServiceOverlayVisual, service_overlay_color,
-    };
+    use super::{OverlayColor, OverlayIndex, ServiceOverlayMode, ServiceOverlayVisual, create_overlay_assets, service_overlay_color, sync_service_overlay};
     use crate::simulation::{
         building::BuildingStage,
         service::{ServiceCoverage, UtilityAllocation},
@@ -244,16 +255,16 @@ mod tests {
 
     #[test]
     fn overlay_projection_uses_shared_assets_and_tracks_service_state() {
-        use bevy::app::FixedUpdate;
-        use bevy::prelude::*;
         use crate::simulation::{
             SimulationPlugin,
             building::parse_catalog,
             facility::parse_facility_catalog,
             road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos},
-            service::{ServiceState},
+            service::ServiceState,
             zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity},
         };
+        use bevy::app::FixedUpdate;
+        use bevy::prelude::*;
 
         let mut app = App::new();
         app.add_plugins(SimulationPlugin);
@@ -302,30 +313,44 @@ mod tests {
         assert!(services.utility_allocation(CellId::new(0, 2)).is_some());
 
         let world = app.world_mut();
-        let mut visuals = world.query::<(&ServiceOverlayVisual, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>();
-        let initial = visuals.iter(world).map(|(visual, mesh, material)| {
-            (visual.0, mesh.id(), material.id())
-        }).collect::<Vec<_>>();
+        let mut visuals = world.query::<(
+            &ServiceOverlayVisual,
+            &Mesh3d,
+            &MeshMaterial3d<StandardMaterial>,
+        )>();
+        let initial = visuals
+            .iter(world)
+            .map(|(visual, mesh, material)| (visual.0, mesh.id(), material.id()))
+            .collect::<Vec<_>>();
         assert_eq!(initial.len(), 2);
         assert!(initial.iter().all(|entry| entry.1 == initial[0].1));
         assert!(initial.iter().all(|entry| entry.2 == initial[0].2));
 
-        app.world_mut()
-            .resource_mut::<ServiceOverlayMode>()
-            .cycle();
+        app.world_mut().resource_mut::<ServiceOverlayMode>().cycle();
         app.world_mut().run_schedule(Update);
         let world = app.world_mut();
-        let mut visuals = world.query::<(&ServiceOverlayVisual, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>();
-        let service_view = visuals.iter(world).map(|(visual, mesh, material)| {
-            (visual.0, mesh.id(), material.id())
-        }).collect::<Vec<_>>();
+        let mut visuals = world.query::<(
+            &ServiceOverlayVisual,
+            &Mesh3d,
+            &MeshMaterial3d<StandardMaterial>,
+        )>();
+        let service_view = visuals
+            .iter(world)
+            .map(|(visual, mesh, material)| (visual.0, mesh.id(), material.id()))
+            .collect::<Vec<_>>();
         assert_eq!(service_view.len(), 2);
-        assert!(service_view.iter().all(|entry| entry.1 == service_view[0].1));
-        assert!(service_view.iter().all(|entry| entry.2 == service_view[0].2));
+        assert!(
+            service_view
+                .iter()
+                .all(|entry| entry.1 == service_view[0].1)
+        );
+        assert!(
+            service_view
+                .iter()
+                .all(|entry| entry.2 == service_view[0].2)
+        );
 
-        app.world_mut()
-            .resource_mut::<ServiceOverlayMode>()
-            .cycle();
+        app.world_mut().resource_mut::<ServiceOverlayMode>().cycle();
         app.world_mut().run_schedule(Update);
         let world = app.world_mut();
         let mut visuals = world.query::<&ServiceOverlayVisual>();
