@@ -52,7 +52,7 @@ pub struct ServiceState {
     cell_access: BTreeMap<CellId, RoadAccess>,
     component_cells: BTreeMap<NodeId, BTreeSet<CellId>>,
     segment_snapshot:
-        BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>, 
+        BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
     last_road_revision: Option<u64>,
     road_adjacency: Option<(u64, RoadAdjacency)>,
     road_access_index: Option<(u64, RoadAccessIndex)>,
