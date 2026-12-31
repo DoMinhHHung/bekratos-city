@@ -10,8 +10,9 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use crate::{
     building::{BuildingStage, BuildingState},
     facility::{
-        FacilityCatalog, FacilityKind, FacilityState, RoadAccess, RoadAdjacency, RoadDistanceMap,
-        road_access, road_adjacency, road_distances_from_access_with_adjacency,
+        FacilityCatalog, FacilityKind, FacilityState, RoadAccess, RoadAccessIndex, RoadAdjacency,
+        RoadDistanceMap, build_road_access_index, road_access_with_index, road_adjacency,
+        road_distances_from_access_with_adjacency,
     },
     road::{NodeId, RoadNetwork, SegmentId},
     schedule::SimulationSet,
@@ -46,6 +47,7 @@ pub struct ServiceState {
     segment_snapshot: BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
     last_road_revision: Option<u64>,
     road_adjacency: Option<(u64, RoadAdjacency)>,
+    road_access_index: Option<(u64, RoadAccessIndex)>,
     provider_distance_cache: BTreeMap<CellId, (RoadAccess, u64, RoadDistanceMap)>,
     recomputed_components: u64,
     enabled: bool,
@@ -183,6 +185,7 @@ fn attach_cell(
     roads: &RoadNetwork,
     buildings: &BuildingState,
     facilities: &FacilityState,
+    access_index: &RoadAccessIndex,
     state: &mut ServiceState,
     dirty: &mut BTreeSet<NodeId>,
 ) {
@@ -199,7 +202,7 @@ fn attach_cell(
     if buildings.building(cell).is_none() && !facilities.contains(cell) {
         return;
     }
-    let Some(access) = road_access(cell, roads) else {
+    let Some(access) = road_access_with_index(cell, roads, access_index) else {
         return;
     };
     let Some(component) = state.node_components.get(&access.start_node).copied() else {
@@ -219,6 +222,7 @@ fn rebuild_topology_cache(
     roads: &RoadNetwork,
     buildings: &BuildingState,
     facilities: &FacilityState,
+    access_index: &RoadAccessIndex,
     changed_cells: &BTreeSet<CellId>,
     state: &mut ServiceState,
 ) -> BTreeSet<NodeId> {
@@ -305,7 +309,7 @@ fn rebuild_topology_cache(
     for cell in all_cells {
         let old_component = previous_cell_components.get(&cell).copied();
         let access = if affected_cells.contains(&cell) {
-            road_access(cell, roads)
+            road_access_with_index(cell, roads, access_index)
         } else {
             previous_cell_access.get(&cell).copied()
         };
@@ -348,6 +352,15 @@ fn recompute_services(
         .map(|change| change.0)
         .collect::<BTreeSet<_>>();
     let road_revision_changed = state.last_road_revision != Some(roads.revision());
+    let access_index = if road_revision_changed {
+        build_road_access_index(&roads)
+    } else {
+        state
+            .road_access_index
+            .take()
+            .map(|(_, index)| index)
+            .unwrap_or_else(|| build_road_access_index(&roads))
+    };
     let mut dirty = if road_revision_changed {
         state.provider_distance_cache.clear();
         state.road_adjacency = Some((roads.revision(), road_adjacency(&roads)));
@@ -355,6 +368,7 @@ fn recompute_services(
             &roads,
             &buildings,
             &facilities,
+            &access_index,
             &changed_cells,
             &mut state,
         )
@@ -370,11 +384,13 @@ fn recompute_services(
                 &roads,
                 &buildings,
                 &facilities,
+                &access_index,
                 &mut state,
                 &mut dirty,
             );
         }
     }
+    state.road_access_index = Some((roads.revision(), access_index));
     state.last_road_revision = Some(roads.revision());
 
     if dirty.is_empty() {
