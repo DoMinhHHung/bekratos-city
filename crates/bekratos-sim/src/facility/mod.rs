@@ -982,23 +982,27 @@ mod tests {
     #[test]
     fn same_segment_service_distance_includes_exact_range_boundary() {
         let (roads, adjacency) = test_road_chain();
-        let segment = roads.segments().next().unwrap();
+        let source_segment = roads.segments().next().unwrap();
+        let target_segment = roads.segments().nth(1).unwrap();
         let source = RoadAccess {
-            segment_id: segment.id(),
-            start_node: segment.start_node(),
-            end_node: segment.end_node(),
+            segment_id: source_segment.id(),
+            start_node: source_segment.start_node(),
+            end_node: source_segment.end_node(),
             length_mm: 10_000,
             offset_mm: 0,
         };
         let at_boundary = RoadAccess {
-            offset_mm: 10_000,
-            ..source
+            segment_id: target_segment.id(),
+            start_node: target_segment.start_node(),
+            end_node: target_segment.end_node(),
+            length_mm: 10_000,
+            offset_mm: 0,
         };
         let map = road_distances_from_access_with_adjacency(&adjacency, source, 10_000);
         assert_eq!(map.distance_to(at_boundary), Some(10_000));
         let beyond_boundary = RoadAccess {
-            offset_mm: 10_001,
-            ..source
+            offset_mm: 1_001,
+            ..at_boundary
         };
         assert_eq!(map.distance_to(beyond_boundary), None);
     }
