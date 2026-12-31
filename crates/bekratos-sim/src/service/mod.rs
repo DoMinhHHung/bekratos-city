@@ -51,7 +51,8 @@ pub struct ServiceState {
     cell_components: BTreeMap<CellId, NodeId>,
     cell_access: BTreeMap<CellId, RoadAccess>,
     component_cells: BTreeMap<NodeId, BTreeSet<CellId>>,
-    segment_snapshot: BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
+    segment_snapshot:
+        BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>, 
     last_road_revision: Option<u64>,
     road_adjacency: Option<(u64, RoadAdjacency)>,
     road_access_index: Option<(u64, RoadAccessIndex)>,
@@ -161,14 +162,12 @@ fn collect_cells_near_segment(
     let cell_size = i128::from(CELL_SIZE_MM);
     let half_cell = cell_size / 2;
     let to_cell = |coordinate: i64| {
-        ((i128::from(coordinate) - ACCESS_RADIUS_MM - half_cell)
-            .div_euclid(cell_size))
-        .clamp(-2_000, 1_999) as i64
+        ((i128::from(coordinate) - ACCESS_RADIUS_MM - half_cell).div_euclid(cell_size))
+            .clamp(-2_000, 1_999) as i64
     };
     let to_cell_max = |coordinate: i64| {
-        ((i128::from(coordinate) + ACCESS_RADIUS_MM - half_cell)
-            .div_euclid(cell_size))
-        .clamp(-2_000, 1_999) as i64
+        ((i128::from(coordinate) + ACCESS_RADIUS_MM - half_cell).div_euclid(cell_size))
+            .clamp(-2_000, 1_999) as i64
     };
     let min_x = to_cell(start.x.min(end.x));
     let max_x = to_cell_max(start.x.max(end.x));
@@ -291,7 +290,12 @@ fn rebuild_topology_cache(
         new_affected.extend(new_components.values().copied());
         affected_cells.extend(all_cells.iter().copied());
     }
-    affected_cells.extend(changed_cells.iter().copied().filter(|cell| all_cells.contains(cell)));
+    affected_cells.extend(
+        changed_cells
+            .iter()
+            .copied()
+            .filter(|cell| all_cells.contains(cell)),
+    );
 
     let previous_cell_components = std::mem::take(&mut state.cell_components);
     let previous_cell_access = std::mem::take(&mut state.cell_access);
@@ -321,7 +325,8 @@ fn rebuild_topology_cache(
         } else {
             previous_cell_access.get(&cell).copied()
         };
-        let new_component = access.and_then(|value| state.node_components.get(&value.start_node).copied());
+        let new_component =
+            access.and_then(|value| state.node_components.get(&value.start_node).copied());
 
         if let Some(old) = old_component
             && (old_affected.contains(&old) || affected_cells.contains(&cell))
@@ -341,7 +346,11 @@ fn rebuild_topology_cache(
         {
             state.cell_components.insert(cell, component);
             state.cell_access.insert(cell, access);
-            state.component_cells.entry(component).or_default().insert(cell);
+            state
+                .component_cells
+                .entry(component)
+                .or_default()
+                .insert(cell);
         }
     }
     new_affected
@@ -468,11 +477,7 @@ fn recompute_services(
 
 fn recompute_component(
     component: NodeId,
-    (buildings, facilities, catalog): (
-        &BuildingState,
-        &FacilityState,
-        &FacilityCatalog,
-    ),
+    (buildings, facilities, catalog): (&BuildingState, &FacilityState, &FacilityCatalog),
     (component_cells, cell_access): (
         &BTreeMap<NodeId, BTreeSet<CellId>>,
         &BTreeMap<CellId, RoadAccess>,
@@ -581,11 +586,7 @@ fn recompute_component(
                 *cached = (
                     *provider_access,
                     range,
-                    road_distances_from_access_with_adjacency(
-                        adjacency,
-                        *provider_access,
-                        range,
-                    ),
+                    road_distances_from_access_with_adjacency(adjacency, *provider_access, range),
                 );
             }
             for (building_cell, _, building_access) in &occupied {
@@ -804,7 +805,9 @@ mod tests {
         }
         app.world_mut().run_schedule(bevy_app::FixedUpdate);
         assert_eq!(
-            app.world().resource::<ServiceState>().recomputed_components(),
+            app.world()
+                .resource::<ServiceState>()
+                .recomputed_components(),
             3,
             "the three disconnected road networks must be allocated separately"
         );
@@ -816,7 +819,10 @@ mod tests {
             road_type: RoadTypeId::new(1),
         });
         app.world_mut().run_schedule(bevy_app::FixedUpdate);
-        let after_connect = app.world().resource::<ServiceState>().recomputed_components();
+        let after_connect = app
+            .world()
+            .resource::<ServiceState>()
+            .recomputed_components();
         assert_eq!(
             after_connect, 4,
             "joining two components must recompute the joined network once, not the unrelated one"
@@ -839,8 +845,7 @@ mod tests {
                     .node(segment.end_node())
                     .unwrap()
                     .position();
-                (start.x == 80_000 && end.x == 200_000)
-                    || (start.x == 200_000 && end.x == 80_000)
+                (start.x == 80_000 && end.x == 200_000) || (start.x == 200_000 && end.x == 80_000)
             })
             .expect("connector segment exists")
             .id();
@@ -850,7 +855,9 @@ mod tests {
         });
         app.world_mut().run_schedule(bevy_app::FixedUpdate);
         assert_eq!(
-            app.world().resource::<ServiceState>().recomputed_components(),
+            app.world()
+                .resource::<ServiceState>()
+                .recomputed_components(),
             after_connect + 2,
             "cutting the connector must recompute both resulting components only"
         );
@@ -893,11 +900,15 @@ mod tests {
 
         app.world_mut().run_schedule(bevy_app::FixedUpdate);
         assert_eq!(
-            app.world().resource::<ServiceState>().recomputed_components(),
+            app.world()
+                .resource::<ServiceState>()
+                .recomputed_components(),
             recomputations
         );
         assert_eq!(
-            app.world().resource::<crate::schedule::SimulationClock>().tick(),
+            app.world()
+                .resource::<crate::schedule::SimulationClock>()
+                .tick(),
             0
         );
     }
@@ -906,9 +917,7 @@ mod tests {
     fn public_service_range_includes_exact_boundary_and_excludes_beyond() {
         use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
         use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
-        use crate::zoning::{
-            CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity,
-        };
+        use crate::zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity};
 
         let facility_source = include_str!("../../../../assets/services/facilities.ron")
             .replace("range_mm: Some(80000)", "range_mm: Some(24000)");
@@ -1038,9 +1047,7 @@ mod tests {
 
         let mut seed = 0x5eed_u64;
         for step in 0..12_u64 {
-            seed = seed
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1);
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
             if step % 2 == 0 {
                 let z = 400_000 + (step as i64 * 32_000);
                 app.world_mut().write_message(RoadCommand::BuildStraight {
