@@ -130,6 +130,14 @@ fn service_overlay_color(
         ServiceOverlayMode::Off => None,
         ServiceOverlayMode::Utilities => Some(match utility {
             Some(allocation) if allocation.fully_supplied => OverlayColor::UtilityFull,
+            Some(allocation)
+                if allocation.electricity == 0
+                    && allocation.water == 0
+                    && allocation.sewage == 0
+                    && allocation.waste == 0 =>
+            {
+                OverlayColor::UtilityMissing
+            }
             Some(_) => OverlayColor::UtilityPartial,
             None => OverlayColor::UtilityMissing,
         }),
@@ -352,7 +360,7 @@ mod tests {
                 Some(UtilityAllocation::default()),
                 None,
             ),
-            Some(OverlayColor::UtilityPartial)
+            Some(OverlayColor::UtilityMissing)
         );
         assert_eq!(
             service_overlay_color(ServiceOverlayMode::Utilities, None, None),
