@@ -12,7 +12,7 @@ use crate::{
     facility::{
         FacilityCatalog, FacilityKind, FacilityState, RoadAccess, RoadAccessIndex, RoadAdjacency,
         RoadDistanceMap, build_road_access_index, road_access_with_index, road_adjacency,
-        road_distances_from_access_with_adjacency,
+        road_distances_from_access_with_adjacency, update_road_access_index,
     },
     road::{NodeId, RoadNetwork, SegmentId},
     schedule::SimulationSet,
@@ -152,6 +152,51 @@ fn current_segment_snapshot(
         .collect()
 }
 
+fn changed_segment_ids(
+    previous: &BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
+    current: &BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
+) -> Vec<SegmentId> {
+    let mut previous_iter = previous.iter();
+    let mut current_iter = current.iter();
+    let mut previous_entry = previous_iter.next();
+    let mut current_entry = current_iter.next();
+    let mut changed = Vec::new();
+
+    loop {
+        match (previous_entry, current_entry) {
+            (Some((previous_id, previous_value)), Some((current_id, current_value))) => {
+                match previous_id.cmp(current_id) {
+                    std::cmp::Ordering::Less => {
+                        changed.push(*previous_id);
+                        previous_entry = previous_iter.next();
+                    }
+                    std::cmp::Ordering::Greater => {
+                        changed.push(*current_id);
+                        current_entry = current_iter.next();
+                    }
+                    std::cmp::Ordering::Equal => {
+                        if previous_value != current_value {
+                            changed.push(*previous_id);
+                        }
+                        previous_entry = previous_iter.next();
+                        current_entry = current_iter.next();
+                    }
+                }
+            }
+            (Some((previous_id, _)), None) => {
+                changed.push(*previous_id);
+                previous_entry = previous_iter.next();
+            }
+            (None, Some((current_id, _))) => {
+                changed.push(*current_id);
+                current_entry = current_iter.next();
+            }
+            (None, None) => break,
+        }
+    }
+    changed
+}
+
 fn collect_cells_near_segment<T>(
     cells: &BTreeMap<CellId, T>,
     start: crate::road::WorldPos,
@@ -230,10 +275,13 @@ fn rebuild_topology_cache(
     facilities: &FacilityState,
     access_index: &RoadAccessIndex,
     changed_cells: &BTreeSet<CellId>,
+    changed_segments: &[SegmentId],
+    current_snapshot: BTreeMap<
+        SegmentId,
+        (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos),
+    >,
     state: &mut ServiceState,
 ) -> BTreeSet<NodeId> {
-    let previous_snapshot = std::mem::take(&mut state.segment_snapshot);
-    let current_snapshot = current_segment_snapshot(roads);
     let first_build = state.last_road_revision.is_none();
     let new_components = node_components(roads);
     let mut old_affected = BTreeSet::new();
@@ -244,16 +292,8 @@ fn rebuild_topology_cache(
         affected_cells.extend(facilities.facilities().keys().copied());
         affected_cells.extend(state.cell_components.keys().copied());
     } else {
-        let changed_segments = previous_snapshot
-            .keys()
-            .chain(current_snapshot.keys())
-            .copied()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .filter(|id| previous_snapshot.get(id) != current_snapshot.get(id));
-
         for id in changed_segments {
-            if let Some((start, end, old_start_pos, old_end_pos)) = previous_snapshot.get(&id) {
+            if let Some((start, end, old_start_pos, old_end_pos)) = state.segment_snapshot.get(id) {
                 if let Some(component) = state.node_components.get(start) {
                     old_affected.insert(*component);
                 }
@@ -279,7 +319,7 @@ fn rebuild_topology_cache(
                     &mut affected_cells,
                 );
             }
-            if let Some((start, end, new_start_pos, new_end_pos)) = current_snapshot.get(&id) {
+            if let Some((start, end, new_start_pos, new_end_pos)) = current_snapshot.get(id) {
                 collect_cells_near_segment(
                     &state.cell_components,
                     *new_start_pos,
@@ -378,16 +418,18 @@ fn recompute_services(
         return;
     };
     let road_revision_changed = state.last_road_revision != Some(roads.revision());
-    let access_index = if road_revision_changed {
-        build_road_access_index(&roads)
-    } else {
-        state
-            .road_access_index
-            .take()
-            .map(|(_, index)| index)
-            .unwrap_or_else(|| build_road_access_index(&roads))
-    };
+    let stored_access_index = state.road_access_index.take().map(|(_, index)| index);
+    let rebuild_all_access = state.last_road_revision.is_none() || stored_access_index.is_none();
+    let mut access_index = stored_access_index.unwrap_or_default();
     let mut dirty = if road_revision_changed {
+        let current_snapshot = current_segment_snapshot(&roads);
+        let changed_segments = changed_segment_ids(&state.segment_snapshot, &current_snapshot);
+        update_road_access_index(
+            &mut access_index,
+            &roads,
+            &changed_segments,
+            rebuild_all_access,
+        );
         state.provider_distance_cache.clear();
         state.road_adjacency = Some((roads.revision(), road_adjacency(&roads)));
         rebuild_topology_cache(
@@ -396,9 +438,14 @@ fn recompute_services(
             &facilities,
             &access_index,
             &changed_cells,
+            &changed_segments,
+            current_snapshot,
             &mut state,
         )
     } else {
+        if rebuild_all_access {
+            access_index = build_road_access_index(&roads);
+        }
         BTreeSet::new()
     };
 
