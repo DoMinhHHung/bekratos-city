@@ -73,6 +73,11 @@ pub enum FacilityCatalogError {
         level: u32,
     },
     ZeroLevel,
+    MissingDemand {
+        category: crate::zoning::ZoneCategory,
+        density: crate::zoning::ZoneDensity,
+        level: u32,
+    },
 }
 
 impl std::fmt::Display for FacilityCatalogError {
@@ -89,6 +94,9 @@ impl std::fmt::Display for FacilityCatalogError {
                 write!(f, "duplicate demand row for {category:?}/{density:?}/level {level}")
             }
             Self::ZeroLevel => f.write_str("demand level must be at least 1"),
+            Self::MissingDemand { category, density, level } => {
+                write!(f, "missing demand row for {category:?}/{density:?}/level {level}")
+            }
         }
     }
 }
@@ -117,6 +125,23 @@ impl FacilityCatalog {
         level: u32,
     ) -> Option<&UtilityDemand> {
         self.demands.get(&(category, density, level))
+    }
+
+    pub fn validate_for_buildings(
+        &self,
+        buildings: &crate::building::BuildingCatalog,
+    ) -> Result<(), FacilityCatalogError> {
+        for definition in buildings.entries() {
+            let key = (definition.category, definition.density, definition.level);
+            if !self.demands.contains_key(&key) {
+                return Err(FacilityCatalogError::MissingDemand {
+                    category: definition.category,
+                    density: definition.density,
+                    level: definition.level,
+                });
+            }
+        }
+        Ok(())
     }
 }
 
@@ -250,11 +275,19 @@ impl Plugin for FacilityPlugin {
             .add_message::<FacilityCommandResult>()
             .add_systems(
                 FixedUpdate,
-                apply_facility_commands
-                    .after(crate::zoning::process_zone_commands)
+                (
+                    apply_facility_commands
+                        .after(crate::zoning::process_zone_commands),
+                    update_facility_command_messages,
+                )
+                    .chain()
                     .in_set(SimulationSet::ApplyCommands),
             );
     }
+}
+
+fn update_facility_command_messages(mut messages: ResMut<Messages<FacilityCommand>>) {
+    messages.update();
 }
 
 fn apply_facility_commands(
@@ -314,6 +347,17 @@ fn apply_facility_commands(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shipped_catalog_is_strict_and_covers_every_building_definition() {
+        let facilities = parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+            .expect("shipped facility catalog parses");
+        let buildings = crate::building::parse_catalog(include_str!("../../../../assets/buildings/catalog.ron"))
+            .expect("shipped building catalog parses");
+        facilities.validate_for_buildings(&buildings).unwrap();
+        assert_eq!(facilities.facilities().len(), 8);
+        assert_eq!(facilities.demands.len(), 12);
+    }
 
     #[test]
     fn catalog_parser_rejects_unknown_fields_and_duplicate_ids() {
