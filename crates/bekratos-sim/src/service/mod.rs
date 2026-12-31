@@ -108,9 +108,7 @@ fn node_components(roads: &RoadNetwork) -> BTreeMap<NodeId, NodeId> {
                 } else {
                     segment.start_node()
                 };
-                if let std::collections::btree_map::Entry::Vacant(entry) =
-                    components.entry(next)
-                {
+                if let std::collections::btree_map::Entry::Vacant(entry) = components.entry(next) {
                     entry.insert(root);
                     queue.push_back(next);
                 }
@@ -211,7 +209,7 @@ fn rebuild_topology_cache(
         new_affected.extend(new_components.values().copied());
         old_affected.extend(state.component_cells.keys().copied());
     }
-    for old_component in old_affected {
+    for &old_component in &old_affected {
         if let Some(cells) = state.component_cells.get(&old_component) {
             for cell in cells {
                 state.utilities.remove(cell);
@@ -219,6 +217,16 @@ fn rebuild_topology_cache(
             }
         }
     }
+
+    // A pure removal leaves no changed segment in the new snapshot, so also follow the cells: every
+    // cell of an affected component, and every cell that changed component, must be recomputed.
+    let previous_cells = state.cell_components.clone();
+    let affected_cells = old_affected
+        .iter()
+        .filter_map(|component| state.component_cells.get(component))
+        .flatten()
+        .copied()
+        .collect::<BTreeSet<_>>();
 
     state.node_components = new_components;
     state.cell_components.clear();
@@ -242,6 +250,18 @@ fn rebuild_topology_cache(
                 .entry(component)
                 .or_default()
                 .insert(cell);
+        }
+    }
+    let all_cells = previous_cells
+        .keys()
+        .chain(state.cell_components.keys())
+        .copied()
+        .collect::<BTreeSet<_>>();
+    for cell in all_cells {
+        let old = previous_cells.get(&cell);
+        let new = state.cell_components.get(&cell);
+        if old != new || affected_cells.contains(&cell) {
+            new_affected.extend(old.into_iter().chain(new).copied());
         }
     }
     new_affected
@@ -324,10 +344,8 @@ fn recompute_services(
             &buildings,
             &facilities,
             &catalog,
-            component_cells,
-            cell_access,
-            utilities,
-            coverage,
+            (component_cells, cell_access),
+            (utilities, coverage),
         );
         if state.component_cells.contains_key(component) {
             state.recomputed_components = state.recomputed_components.saturating_add(1);
@@ -341,10 +359,14 @@ fn recompute_component(
     buildings: &BuildingState,
     facilities: &FacilityState,
     catalog: &FacilityCatalog,
-    component_cells: &BTreeMap<NodeId, BTreeSet<CellId>>,
-    cell_access: &BTreeMap<CellId, RoadAccess>,
-    utilities: &mut BTreeMap<CellId, UtilityAllocation>,
-    coverage: &mut BTreeMap<CellId, ServiceCoverage>,
+    (component_cells, cell_access): (
+        &BTreeMap<NodeId, BTreeSet<CellId>>,
+        &BTreeMap<CellId, RoadAccess>,
+    ),
+    (utilities, coverage): (
+        &mut BTreeMap<CellId, UtilityAllocation>,
+        &mut BTreeMap<CellId, ServiceCoverage>,
+    ),
 ) {
     let Some(cells) = component_cells.get(&component) else {
         return;
@@ -469,7 +491,92 @@ fn allocate(remaining: &mut BTreeMap<FacilityKind, u64>, kind: FacilityKind, dem
 }
 
 #[cfg(test)]
+#[cfg(test)]
 mod tests {
+    #[test]
+    fn removing_a_stub_keeps_the_rest_of_the_network_supplied() {
+        use crate::building::{BuildingState, parse_catalog};
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, WorldPos};
+        use crate::zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity};
+
+        let mut app = bevy_app::App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            parse_catalog(include_str!("../../../../assets/buildings/catalog.ron")).unwrap(),
+        );
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+        let tick = |app: &mut bevy_app::App, count: u32| {
+            for _ in 0..count {
+                app.world_mut().run_schedule(bevy_app::FixedUpdate);
+            }
+        };
+        for (id, start, end) in [
+            (1, (0, 0), (200_000, 0)),
+            (2, (200_000, 0), (200_000, 100_000)),
+        ] {
+            app.world_mut().write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(id),
+                start: WorldPos::new(start.0, 0, start.1),
+                end: WorldPos::new(end.0, 0, end.1),
+                road_type: RoadTypeId::new(1),
+            });
+        }
+        app.world_mut().write_message(ZoneCommand::SetZone {
+            id: ZoneCommandId::new(3),
+            from: CellId::new(2, 1),
+            to: CellId::new(5, 1),
+            category: ZoneCategory::Residential,
+            density: ZoneDensity::Low,
+        });
+        for (offset, definition) in [
+            "electricity_plant",
+            "water_plant",
+            "sewage_plant",
+            "waste_depot",
+        ]
+        .iter()
+        .enumerate()
+        {
+            app.world_mut().write_message(FacilityCommand::Place {
+                id: FacilityCommandId::new(10 + offset as u64),
+                cell: CellId::new(14 + offset as i64, 1),
+                definition_id: (*definition).to_owned(),
+            });
+        }
+        tick(&mut app, 80);
+
+        let supplied = |app: &bevy_app::App| {
+            let services = app.world().resource::<super::ServiceState>();
+            app.world()
+                .resource::<BuildingState>()
+                .buildings()
+                .keys()
+                .filter(|cell| services.utilities_satisfied(**cell))
+                .count()
+        };
+        assert_eq!(supplied(&app), 4);
+
+        let stub = app
+            .world()
+            .resource::<RoadNetwork>()
+            .segments()
+            .map(|segment| segment.id())
+            .max()
+            .unwrap();
+        app.world_mut().write_message(RoadCommand::RemoveSegment {
+            id: RoadCommandId::new(20),
+            segment_id: stub,
+        });
+        tick(&mut app, 2);
+        assert_eq!(supplied(&app), 4);
+    }
+
+    use super::*;
+
     use super::*;
 
     #[test]
