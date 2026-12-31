@@ -741,6 +741,126 @@ pub fn road_distance(roads: &RoadNetwork, first: RoadAccess, second: RoadAccess)
 mod tests {
     use super::*;
 
+    fn assert_dijkstra_matches_floyd_warshall(roads: &RoadNetwork) {
+        let nodes = roads.nodes().map(|node| node.id()).collect::<Vec<_>>();
+        let indices = nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| (*node, index))
+            .collect::<BTreeMap<_, _>>();
+        let count = nodes.len();
+        let mut distances = vec![u64::MAX; count * count];
+        for index in 0..count {
+            distances[index * count + index] = 0;
+        }
+        for segment in roads.segments() {
+            let start = roads.node(segment.start_node()).unwrap().position();
+            let end = roads.node(segment.end_node()).unwrap().position();
+            let dx = (i128::from(end.x) - i128::from(start.x)) as u64;
+            let dz = (i128::from(end.z) - i128::from(start.z)) as u64;
+            let weight = integer_sqrt(dx * dx + dz * dz);
+            let a = indices[&segment.start_node()];
+            let b = indices[&segment.end_node()];
+            distances[a * count + b] = distances[a * count + b].min(weight);
+            distances[b * count + a] = distances[b * count + a].min(weight);
+        }
+
+        for middle in 0..count {
+            for start in 0..count {
+                let first = distances[start * count + middle];
+                if first == u64::MAX {
+                    continue;
+                }
+                for end in 0..count {
+                    let second = distances[middle * count + end];
+                    if second == u64::MAX {
+                        continue;
+                    }
+                    let candidate = first.saturating_add(second);
+                    let index = start * count + end;
+                    if candidate < distances[index] {
+                        distances[index] = candidate;
+                    }
+                }
+            }
+        }
+
+        for (source_index, source) in nodes.iter().copied().enumerate() {
+            let actual = shortest_node_distances(roads, source);
+            for (target_index, target) in nodes.iter().copied().enumerate() {
+                let expected = distances[source_index * count + target_index];
+                assert_eq!(
+                    actual.get(&target).copied(),
+                    (expected != u64::MAX).then_some(expected),
+                    "shortest path mismatch from {:?} to {:?}",
+                    source,
+                    target
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn seeded_build_remove_sequences_match_floyd_warshall_oracle() {
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        let mut command_id = 1_u64;
+        for x in [-40_000, 0, 40_000] {
+            app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
+                id: crate::road::RoadCommandId::new(command_id),
+                start: crate::road::WorldPos::new(x, 0, -40_000),
+                end: crate::road::WorldPos::new(x, 0, 40_000),
+                road_type: crate::road::RoadTypeId::new(1),
+            });
+            command_id += 1;
+        }
+        for z in [-40_000, 0, 40_000] {
+            app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
+                id: crate::road::RoadCommandId::new(command_id),
+                start: crate::road::WorldPos::new(-40_000, 0, z),
+                end: crate::road::WorldPos::new(40_000, 0, z),
+                road_type: crate::road::RoadTypeId::new(1),
+            });
+            command_id += 1;
+        }
+        app.world_mut().run_schedule(FixedUpdate);
+        assert_dijkstra_matches_floyd_warshall(app.world().resource::<RoadNetwork>());
+
+        let mut seed = 0x5eed_f10d_u64;
+        for step in 0..20_u64 {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            if step % 2 == 0 {
+                let z = 120_000 + step as i64 * 16_000;
+                app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
+                    id: crate::road::RoadCommandId::new(command_id),
+                    start: crate::road::WorldPos::new(-40_000, 0, z),
+                    end: crate::road::WorldPos::new(40_000, 0, z),
+                    road_type: crate::road::RoadTypeId::new(1),
+                });
+                command_id += 1;
+            } else {
+                let segments = app
+                    .world()
+                    .resource::<RoadNetwork>()
+                    .segments()
+                    .map(|segment| segment.id())
+                    .collect::<Vec<_>>();
+                if !segments.is_empty() {
+                    let index = (seed % segments.len() as u64) as usize;
+                    app.world_mut().write_message(crate::road::RoadCommand::RemoveSegment {
+                        id: crate::road::RoadCommandId::new(command_id),
+                        segment_id: segments[index],
+                    });
+                    command_id += 1;
+                }
+            }
+            app.world_mut().run_schedule(FixedUpdate);
+            assert_dijkstra_matches_floyd_warshall(app.world().resource::<RoadNetwork>());
+        }
+    }
+
     fn test_road_chain() -> (RoadNetwork, RoadAdjacency) {
         let mut app = App::new();
         app.add_plugins(crate::SimulationPlugin);
