@@ -785,6 +785,39 @@ mod tests {
     }
 
     #[test]
+    fn rejected_facility_command_reports_its_id_without_mutating_state() {
+        use bevy_ecs::message::Messages;
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+        app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
+            id: crate::road::RoadCommandId::new(1),
+            start: crate::road::WorldPos::new(0, 0, 0),
+            end: crate::road::WorldPos::new(80_000, 0, 0),
+            road_type: crate::road::RoadTypeId::new(1),
+        });
+        app.world_mut().run_schedule(FixedUpdate);
+        let cell = crate::zoning::CellId::new(0, 1);
+        let command_id = FacilityCommandId::new(44);
+        app.world_mut().write_message(FacilityCommand::Place {
+            id: command_id,
+            cell,
+            definition_id: "unknown_facility".to_owned(),
+        });
+        app.world_mut().run_schedule(FixedUpdate);
+
+        let results = app.world().resource::<Messages<FacilityCommandResult>>();
+        let result = results.iter_current_update_messages().next().unwrap();
+        assert_eq!(result.command_id, command_id);
+        assert_eq!(result.result, Err(FacilityCommandError::UnknownDefinition));
+        assert!(app.world().resource::<FacilityState>().facilities().is_empty());
+    }
+
+    #[test]
     fn catalog_parser_rejects_unknown_fields_and_duplicate_ids() {
         let valid = r#"(
             version: 1,
