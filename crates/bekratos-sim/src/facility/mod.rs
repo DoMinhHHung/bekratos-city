@@ -250,7 +250,9 @@ impl Plugin for FacilityPlugin {
             .add_message::<FacilityCommandResult>()
             .add_systems(
                 FixedUpdate,
-                apply_facility_commands.in_set(SimulationSet::ApplyCommands),
+                apply_facility_commands
+                    .after(crate::zoning::process_zone_commands)
+                    .in_set(SimulationSet::ApplyCommands),
             );
     }
 }
@@ -264,6 +266,19 @@ fn apply_facility_commands(
     mut state: ResMut<FacilityState>,
     mut changed: MessageWriter<CellChanged>,
 ) {
+    if roads.is_changed() {
+        let invalid = state
+            .facilities
+            .keys()
+            .copied()
+            .filter(|cell| !can_zone(*cell, &roads))
+            .collect::<Vec<_>>();
+        for cell in invalid {
+            state.facilities.remove(&cell);
+            changed.write(CellChanged(cell));
+        }
+    }
+
     for command in commands.read() {
         let result = match command {
             FacilityCommand::Place { cell, definition_id, .. } => {

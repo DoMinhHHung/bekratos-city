@@ -9,6 +9,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use serde::Deserialize;
 
 use crate::building::BuildingState;
+use crate::facility::FacilityState;
 use crate::road::{RoadNetwork, SegmentId, WorldPos};
 use crate::schedule::SimulationSet;
 
@@ -271,13 +272,14 @@ fn update_zone_command_messages(mut commands: ResMut<Messages<ZoneCommand>>) {
     commands.update();
 }
 
-fn process_zone_commands(
+pub(crate) fn process_zone_commands(
     mut commands: MessageReader<ZoneCommand>,
     mut results: MessageWriter<ZoneCommandResult>,
     mut changed: MessageWriter<CellChanged>,
     roads: Res<RoadNetwork>,
     mut state: ResMut<ZoningState>,
     mut buildings: ResMut<BuildingState>,
+    facilities: Res<FacilityState>,
 ) {
     for command in commands.read().copied() {
         let mut changed_cells = Vec::new();
@@ -331,7 +333,10 @@ fn apply_zone_command(
             for x in min_x..=max_x {
                 for z in min_z..=max_z {
                     let cell = CellId::new(x, z);
-                    if !zoneable(cell, &spans) || state.zones.get(&cell) == Some(&zone) {
+                    if !zoneable(cell, &spans)
+                        || facilities.contains(cell)
+                        || state.zones.get(&cell) == Some(&zone)
+                    {
                         continue;
                     }
                     state.zones.insert(cell, zone);
