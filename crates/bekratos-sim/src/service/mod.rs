@@ -737,10 +737,7 @@ mod tests {
                 .unwrap(),
         );
 
-        for (id, start, end) in [
-            (1, (0, 0), (80_000, 0)),
-            (2, (200_000, 0), (280_000, 0)),
-        ] {
+        for (id, start, end) in [(1, (0, 0), (80_000, 0)), (2, (200_000, 0), (280_000, 0))] {
             app.world_mut().write_message(RoadCommand::BuildStraight {
                 id: RoadCommandId::new(id),
                 start: WorldPos::new(start.0, 0, start.1),
