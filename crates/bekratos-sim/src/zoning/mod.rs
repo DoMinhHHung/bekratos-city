@@ -288,6 +288,7 @@ pub(crate) fn process_zone_commands(
             &roads,
             &mut state,
             &mut buildings,
+            &facilities,
             &mut changed_cells,
         );
         for cell in changed_cells {
@@ -305,6 +306,7 @@ fn apply_zone_command(
     roads: &RoadNetwork,
     state: &mut ZoningState,
     buildings: &mut BuildingState,
+    facilities: &FacilityState,
     changed: &mut Vec<CellId>,
 ) -> Result<ZoneCommandOutcome, ZoneCommandError> {
     let (from, to) = match command {
@@ -903,6 +905,7 @@ mod tests {
             &roads,
             &mut state,
             &mut buildings,
+            &FacilityState::default(),
             &mut changed,
         );
         assert_eq!(
@@ -963,7 +966,14 @@ mod tests {
         };
 
         assert_eq!(
-            apply_zone_command(command, &roads, &mut state, &mut buildings, &mut changed),
+            apply_zone_command(
+                command,
+                &roads,
+                &mut state,
+                &mut buildings,
+                &FacilityState::default(),
+                &mut changed,
+            ),
             Ok(ZoneCommandOutcome::Set {
                 changed_cells: vec![CellId::new(0, 2), CellId::new(1, 2)],
             })
@@ -995,6 +1005,7 @@ mod tests {
                 &roads,
                 &mut state,
                 &mut buildings,
+                &FacilityState::default(),
                 &mut changed,
             ),
             Ok(ZoneCommandOutcome::Cleared {

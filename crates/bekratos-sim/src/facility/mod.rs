@@ -1,8 +1,9 @@
 //! Road-connected facility placement and strict M3 facility catalog.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use bevy_app::{App, FixedUpdate, Plugin};
+use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::message::{Message, MessageReader, MessageWriter, Messages};
 use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
