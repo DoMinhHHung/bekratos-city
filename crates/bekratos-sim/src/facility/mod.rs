@@ -85,18 +85,36 @@ impl std::fmt::Display for FacilityCatalogError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Parse(message) => write!(f, "RON parse error: {message}"),
-            Self::UnsupportedVersion(version) => write!(f, "unsupported facilities catalog version {version}"),
+            Self::UnsupportedVersion(version) => {
+                write!(f, "unsupported facilities catalog version {version}")
+            }
             Self::EmptyFacilities => f.write_str("facilities catalog contains no facilities"),
             Self::EmptyDemands => f.write_str("facilities catalog contains no demand rows"),
             Self::DuplicateFacilityId(id) => write!(f, "duplicate facility id '{id}'"),
             Self::ZeroCapacity(id) => write!(f, "facility '{id}' has zero capacity"),
-            Self::InvalidRange(id) => write!(f, "service facility '{id}' must have positive range_mm"),
-            Self::DuplicateDemand { category, density, level } => {
-                write!(f, "duplicate demand row for {category:?}/{density:?}/level {level}")
+            Self::InvalidRange(id) => {
+                write!(f, "service facility '{id}' must have positive range_mm")
+            }
+            Self::DuplicateDemand {
+                category,
+                density,
+                level,
+            } => {
+                write!(
+                    f,
+                    "duplicate demand row for {category:?}/{density:?}/level {level}"
+                )
             }
             Self::ZeroLevel => f.write_str("demand level must be at least 1"),
-            Self::MissingDemand { category, density, level } => {
-                write!(f, "missing demand row for {category:?}/{density:?}/level {level}")
+            Self::MissingDemand {
+                category,
+                density,
+                level,
+            } => {
+                write!(
+                    f,
+                    "missing demand row for {category:?}/{density:?}/level {level}"
+                )
             }
         }
     }
@@ -107,7 +125,8 @@ impl std::error::Error for FacilityCatalogError {}
 #[derive(Resource, Debug, Clone)]
 pub struct FacilityCatalog {
     facilities: BTreeMap<String, FacilityDefinition>,
-    demands: BTreeMap<(crate::zoning::ZoneCategory, crate::zoning::ZoneDensity, u32), UtilityDemand>,
+    demands:
+        BTreeMap<(crate::zoning::ZoneCategory, crate::zoning::ZoneDensity, u32), UtilityDemand>,
 }
 
 impl FacilityCatalog {
@@ -166,7 +185,10 @@ pub fn parse_facility_catalog(source: &str) -> Result<FacilityCatalog, FacilityC
         }
         let is_service = matches!(
             definition.kind,
-            FacilityKind::Police | FacilityKind::Fire | FacilityKind::Health | FacilityKind::Education
+            FacilityKind::Police
+                | FacilityKind::Fire
+                | FacilityKind::Health
+                | FacilityKind::Education
         );
         if is_service && !definition.range_mm.is_some_and(|range| range > 0) {
             return Err(FacilityCatalogError::InvalidRange(definition.id));
@@ -191,7 +213,10 @@ pub fn parse_facility_catalog(source: &str) -> Result<FacilityCatalog, FacilityC
             });
         }
     }
-    Ok(FacilityCatalog { facilities, demands })
+    Ok(FacilityCatalog {
+        facilities,
+        demands,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,8 +264,15 @@ impl FacilityCommandId {
 
 #[derive(Message, Debug, Clone, PartialEq, Eq)]
 pub enum FacilityCommand {
-    Place { id: FacilityCommandId, cell: CellId, definition_id: String },
-    Remove { id: FacilityCommandId, cell: CellId },
+    Place {
+        id: FacilityCommandId,
+        cell: CellId,
+        definition_id: String,
+    },
+    Remove {
+        id: FacilityCommandId,
+        cell: CellId,
+    },
 }
 
 impl FacilityCommand {
@@ -315,8 +347,16 @@ fn apply_facility_commands(
 
     for command in commands.read() {
         let result = match command {
-            FacilityCommand::Place { cell, definition_id, .. } => {
-                if catalog.as_ref().and_then(|value| value.definition(definition_id)).is_none() {
+            FacilityCommand::Place {
+                cell,
+                definition_id,
+                ..
+            } => {
+                if catalog
+                    .as_ref()
+                    .and_then(|value| value.definition(definition_id))
+                    .is_none()
+                {
                     Err(FacilityCommandError::UnknownDefinition)
                 } else if !cell.is_within_world_bounds() {
                     Err(FacilityCommandError::OutsideWorld)
@@ -327,7 +367,12 @@ fn apply_facility_commands(
                 } else if state.contains(*cell) {
                     Err(FacilityCommandError::Occupied)
                 } else {
-                    state.facilities.insert(*cell, Facility { definition_id: definition_id.clone() });
+                    state.facilities.insert(
+                        *cell,
+                        Facility {
+                            definition_id: definition_id.clone(),
+                        },
+                    );
                     changed.write(CellChanged(*cell));
                     Ok(())
                 }
@@ -341,7 +386,10 @@ fn apply_facility_commands(
                 }
             }
         };
-        results.write(FacilityCommandResult { command_id: command.id(), result });
+        results.write(FacilityCommandResult {
+            command_id: command.id(),
+            result,
+        });
     }
 }
 
@@ -410,18 +458,33 @@ fn segment_distance_fraction(
     let dot = px * dx + pz * dz;
     let (distance, offset) = if dot <= 0 {
         let distance = px * px + pz * pz;
-        (DistanceFraction { numerator: distance as u128, denominator: 1 }, 0)
+        (
+            DistanceFraction {
+                numerator: distance as u128,
+                denominator: 1,
+            },
+            0,
+        )
     } else if dot >= length_squared {
         let ex = i128::from(point.x) - i128::from(end.x);
         let ez = i128::from(point.z) - i128::from(end.z);
         let distance = ex * ex + ez * ez;
-        (DistanceFraction { numerator: distance as u128, denominator: 1 }, length)
+        (
+            DistanceFraction {
+                numerator: distance as u128,
+                denominator: 1,
+            },
+            length,
+        )
     } else {
         let cross = dx * pz - dz * px;
         let numerator = (cross * cross) as u128;
         let offset = (dot / i128::from(length)).clamp(0, i128::from(length)) as u64;
         (
-            DistanceFraction { numerator, denominator: length_squared as u128 },
+            DistanceFraction {
+                numerator,
+                denominator: length_squared as u128,
+            },
             offset,
         )
     };
@@ -436,16 +499,22 @@ pub fn road_access(
 ) -> Option<RoadAccess> {
     const ACCESS_RADIUS_MM: u64 = 24_000;
     let point = crate::road::WorldPos::new(
-        cell.x.checked_mul(crate::zoning::CELL_SIZE_MM)?.checked_add(crate::zoning::CELL_SIZE_MM / 2)?,
+        cell.x
+            .checked_mul(crate::zoning::CELL_SIZE_MM)?
+            .checked_add(crate::zoning::CELL_SIZE_MM / 2)?,
         0,
-        cell.z.checked_mul(crate::zoning::CELL_SIZE_MM)?.checked_add(crate::zoning::CELL_SIZE_MM / 2)?,
+        cell.z
+            .checked_mul(crate::zoning::CELL_SIZE_MM)?
+            .checked_add(crate::zoning::CELL_SIZE_MM / 2)?,
     );
     let radius_squared = u128::from(ACCESS_RADIUS_MM) * u128::from(ACCESS_RADIUS_MM);
     let mut nearest: Option<(DistanceFraction, RoadAccess)> = None;
     for segment in roads.segments() {
         let start = roads.node(segment.start_node())?.position();
         let end = roads.node(segment.end_node())?.position();
-        let Some((distance, offset_mm, length_mm)) = segment_distance_fraction(point, start, end) else {
+        let Some((distance, offset_mm, length_mm)) =
+            segment_distance_fraction(point, start, end)
+        else {
             continue;
         };
         if distance.numerator > radius_squared * distance.denominator {
@@ -459,7 +528,9 @@ pub fn road_access(
             offset_mm,
         };
         let replace = nearest.as_ref().is_none_or(|(best_distance, best_access)| {
-            distance.cmp_exact(*best_distance).then_with(|| access.segment_id.cmp(&best_access.segment_id))
+            distance
+                .cmp_exact(*best_distance)
+                .then_with(|| access.segment_id.cmp(&best_access.segment_id))
                 == std::cmp::Ordering::Less
         });
         if replace {
@@ -477,13 +548,25 @@ fn road_adjacency(
         .map(|node| (node.id(), Vec::new()))
         .collect::<BTreeMap<_, _>>();
     for segment in roads.segments() {
-        let start = roads.node(segment.start_node()).expect("segment start node exists").position();
-        let end = roads.node(segment.end_node()).expect("segment end node exists").position();
+        let start = roads
+            .node(segment.start_node())
+            .expect("segment start node exists")
+            .position();
+        let end = roads
+            .node(segment.end_node())
+            .expect("segment end node exists")
+            .position();
         let dx = (i128::from(end.x) - i128::from(start.x)) as u64;
         let dz = (i128::from(end.z) - i128::from(start.z)) as u64;
         let length = integer_sqrt(dx * dx + dz * dz);
-        adjacency.entry(segment.start_node()).or_default().push((segment.end_node(), length));
-        adjacency.entry(segment.end_node()).or_default().push((segment.start_node(), length));
+        adjacency
+            .entry(segment.start_node())
+            .or_default()
+            .push((segment.end_node(), length));
+        adjacency
+            .entry(segment.end_node())
+            .or_default()
+            .push((segment.start_node(), length));
     }
     for edges in adjacency.values_mut() {
         edges.sort_unstable_by_key(|(node, _)| *node);
@@ -517,26 +600,30 @@ pub fn shortest_node_distances(
 }
 
 /// Shortest route distance between two road attachments, including same-segment travel.
-pub fn road_distance(
-    roads: &RoadNetwork,
-    first: RoadAccess,
-    second: RoadAccess,
-) -> Option<u64> {
+pub fn road_distance(roads: &RoadNetwork, first: RoadAccess, second: RoadAccess) -> Option<u64> {
     if first.segment_id == second.segment_id {
         return Some(first.offset_mm.abs_diff(second.offset_mm));
     }
     let mut best = None;
     for (source, source_offset) in [
         (first.start_node, first.offset_mm),
-        (first.end_node, first.length_mm.saturating_sub(first.offset_mm)),
+        (
+            first.end_node,
+            first.length_mm.saturating_sub(first.offset_mm),
+        ),
     ] {
         let distances = shortest_node_distances(roads, source);
         for (target, target_offset) in [
             (second.start_node, second.offset_mm),
-            (second.end_node, second.length_mm.saturating_sub(second.offset_mm)),
+            (
+                second.end_node,
+                second.length_mm.saturating_sub(second.offset_mm),
+            ),
         ] {
             if let Some(path) = distances.get(&target) {
-                let total = source_offset.saturating_add(*path).saturating_add(target_offset);
+                let total = source_offset
+                    .saturating_add(*path)
+                    .saturating_add(target_offset);
                 best = Some(best.map_or(total, |current: u64| current.min(total)));
             }
         }
@@ -550,10 +637,13 @@ mod tests {
 
     #[test]
     fn shipped_catalog_is_strict_and_covers_every_building_definition() {
-        let facilities = parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
-            .expect("shipped facility catalog parses");
-        let buildings = crate::building::parse_catalog(include_str!("../../../../assets/buildings/catalog.ron"))
-            .expect("shipped building catalog parses");
+        let facilities =
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .expect("shipped facility catalog parses");
+        let buildings = crate::building::parse_catalog(include_str!(
+            "../../../../assets/buildings/catalog.ron"
+        ))
+        .expect("shipped building catalog parses");
         facilities.validate_for_buildings(&buildings).unwrap();
         assert_eq!(facilities.facilities().len(), 8);
         assert_eq!(facilities.demands.len(), 12);
