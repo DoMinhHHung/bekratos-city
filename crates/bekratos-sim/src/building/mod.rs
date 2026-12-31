@@ -312,7 +312,7 @@ pub(crate) fn advance_buildings(
                 }
             }
             BuildingStage::Occupied => {
-                if !services.utilities_satisfied(cell) {
+                if services.is_enabled() && !services.utilities_satisfied(cell) {
                     state.schedule(cell, tick.saturating_add(100));
                     continue;
                 }
