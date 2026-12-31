@@ -108,8 +108,10 @@ fn node_components(roads: &RoadNetwork) -> BTreeMap<NodeId, NodeId> {
                 } else {
                     segment.start_node()
                 };
-                if !components.contains_key(&next) {
-                    components.insert(next, root);
+                if let std::collections::btree_map::Entry::Vacant(entry) =
+                    components.entry(next)
+                {
+                    entry.insert(root);
                     queue.push_back(next);
                 }
             }
@@ -459,11 +461,7 @@ fn recompute_component(
     }
 }
 
-fn allocate(
-    remaining: &mut BTreeMap<FacilityKind, u64>,
-    kind: FacilityKind,
-    demand: u64,
-) -> u64 {
+fn allocate(remaining: &mut BTreeMap<FacilityKind, u64>, kind: FacilityKind, demand: u64) -> u64 {
     let supply = remaining.entry(kind).or_default();
     let allocated = demand.min(*supply);
     *supply -= allocated;
