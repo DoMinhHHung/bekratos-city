@@ -25,5 +25,11 @@ jobs:
         uses: ./.github/actions/linux-deps
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Report runner hardware and toolchain
+        run: |
+          uname -a
+          uname -m
+          rustc --version
+          lscpu | grep -E '^(Architecture|CPU\\(s\\)|Model name):'
       - name: Run 5k-road / 5k-building / 100-facility benchmark
         run: cargo run --locked --release -p bekratos-sim --example services_bench
