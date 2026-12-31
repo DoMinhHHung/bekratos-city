@@ -703,8 +703,8 @@ pub(crate) fn road_adjacency(roads: &RoadNetwork) -> RoadAdjacency {
 fn road_segment_length(start: WorldPos, end: WorldPos) -> u64 {
     let dx = i128::from(end.x) - i128::from(start.x);
     let dz = i128::from(end.z) - i128::from(start.z);
-    let squared_length = u64::try_from(dx * dx + dz * dz)
-        .expect("road segment squared length fits u64");
+    let squared_length =
+        u64::try_from(dx * dx + dz * dz).expect("road segment squared length fits u64");
     integer_sqrt(squared_length)
 }
 
@@ -896,8 +896,8 @@ mod tests {
             let end = roads.node(segment.end_node()).unwrap().position();
             let dx = i128::from(end.x) - i128::from(start.x);
             let dz = i128::from(end.z) - i128::from(start.z);
-            let squared_length = u64::try_from(dx * dx + dz * dz)
-                .expect("road segment squared length fits u64");
+            let squared_length =
+                u64::try_from(dx * dx + dz * dz).expect("road segment squared length fits u64");
             let weight = integer_sqrt(squared_length);
             let a = indices[&segment.start_node()];
             let b = indices[&segment.end_node()];
@@ -944,18 +944,22 @@ mod tests {
     fn reverse_direction_segments_keep_exact_floyd_warshall_distances() {
         let mut app = App::new();
         app.add_plugins(crate::SimulationPlugin);
-        app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
-            id: crate::road::RoadCommandId::new(1),
-            start: crate::road::WorldPos::new(80_000, 0, 0),
-            end: crate::road::WorldPos::new(0, 0, 0),
-            road_type: crate::road::RoadTypeId::new(1),
-        });
+        app.world_mut()
+            .write_message(crate::road::RoadCommand::BuildStraight {
+                id: crate::road::RoadCommandId::new(1),
+                start: crate::road::WorldPos::new(80_000, 0, 0),
+                end: crate::road::WorldPos::new(0, 0, 0),
+                road_type: crate::road::RoadTypeId::new(1),
+            });
         app.world_mut().run_schedule(FixedUpdate);
         let roads = app.world().resource::<RoadNetwork>();
-        assert_eq!(roads.segments().next().map(|segment| road_segment_length(
-            roads.node(segment.start_node()).unwrap().position(),
-            roads.node(segment.end_node()).unwrap().position(),
-        )), Some(80_000));
+        assert_eq!(
+            roads.segments().next().map(|segment| road_segment_length(
+                roads.node(segment.start_node()).unwrap().position(),
+                roads.node(segment.end_node()).unwrap().position(),
+            )),
+            Some(80_000)
+        );
         assert_dijkstra_matches_floyd_warshall(roads);
     }
 
@@ -1060,7 +1064,11 @@ mod tests {
         previous: &RoadSegmentSnapshot,
         current: &RoadSegmentSnapshot,
     ) -> Vec<SegmentId> {
-        let mut ids = previous.keys().chain(current.keys()).copied().collect::<BTreeSet<_>>();
+        let mut ids = previous
+            .keys()
+            .chain(current.keys())
+            .copied()
+            .collect::<BTreeSet<_>>();
         ids.retain(|id| previous.get(id) != current.get(id));
         ids.into_iter().collect()
     }
@@ -1074,12 +1082,13 @@ mod tests {
             (2, (200_000, 0), (280_000, 0)),
             (3, (400_000, 0), (480_000, 0)),
         ] {
-            app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
-                id: crate::road::RoadCommandId::new(id),
-                start: crate::road::WorldPos::new(start.0, 0, start.1),
-                end: crate::road::WorldPos::new(end.0, 0, end.1),
-                road_type: crate::road::RoadTypeId::new(1),
-            });
+            app.world_mut()
+                .write_message(crate::road::RoadCommand::BuildStraight {
+                    id: crate::road::RoadCommandId::new(id),
+                    start: crate::road::WorldPos::new(start.0, 0, start.1),
+                    end: crate::road::WorldPos::new(end.0, 0, end.1),
+                    road_type: crate::road::RoadTypeId::new(1),
+                });
         }
         app.world_mut().run_schedule(FixedUpdate);
 
@@ -1112,7 +1121,10 @@ mod tests {
         let connector = roads_connected
             .segments()
             .find(|segment| {
-                let start = roads_connected.node(segment.start_node()).unwrap().position();
+                let start = roads_connected
+                    .node(segment.start_node())
+                    .unwrap()
+                    .position();
                 let end = roads_connected.node(segment.end_node()).unwrap().position();
                 start.x.min(end.x) == 80_000 && start.x.max(end.x) == 200_000
             })
