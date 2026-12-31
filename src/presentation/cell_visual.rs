@@ -94,6 +94,14 @@ fn rebuild_cell_visuals(
     assets: Res<CellVisualAssets>,
     mut index: ResMut<CellVisualIndex>,
 ) {
+    for entities in index.entities.values() {
+        if let Some(entity) = entities.zone {
+            commands.entity(entity).despawn();
+        }
+        if let Some(entity) = entities.building {
+            commands.entity(entity).despawn();
+        }
+    }
     index.entities.clear();
     for (&cell, &zone) in zones.zones() {
         let entities = spawn_cell_visuals(&mut commands, cell, zone, buildings.building(cell), &assets);
