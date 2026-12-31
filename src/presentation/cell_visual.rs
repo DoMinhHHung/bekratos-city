@@ -133,7 +133,8 @@ fn sync_changed_cells(
         let Some(zone) = zones.zone(cell) else {
             continue;
         };
-        let entities = spawn_cell_visuals(&mut commands, cell, zone, buildings.building(cell), &assets);
+        let entities =
+            spawn_cell_visuals(&mut commands, cell, zone, buildings.building(cell), &assets);
         index.entities.insert(cell, entities);
     }
 }
