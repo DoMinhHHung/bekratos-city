@@ -3,13 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use bevy_app::{App, FixedUpdate, Plugin};
-use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 
 use crate::{
-    building::{Building, BuildingStage, BuildingState},
+    building::{BuildingStage, BuildingState},
     facility::{
         FacilityCatalog, FacilityKind, FacilityState, RoadAccess, road_access,
         road_distances_from_access,
@@ -285,11 +284,14 @@ fn recompute_services(
             &buildings,
             &facilities,
             &catalog,
-            &state,
+            &state.component_cells,
+            &state.cell_access,
             &mut state.utilities,
             &mut state.coverage,
         );
-        state.recomputed_components = state.recomputed_components.saturating_add(1);
+        if state.component_cells.contains_key(component) {
+            state.recomputed_components = state.recomputed_components.saturating_add(1);
+        }
     }
 }
 
@@ -299,11 +301,12 @@ fn recompute_component(
     buildings: &BuildingState,
     facilities: &FacilityState,
     catalog: &FacilityCatalog,
-    state: &ServiceState,
+    component_cells: &BTreeMap<NodeId, BTreeSet<CellId>>,
+    cell_access: &BTreeMap<CellId, RoadAccess>,
     utilities: &mut BTreeMap<CellId, UtilityAllocation>,
     coverage: &mut BTreeMap<CellId, ServiceCoverage>,
 ) {
-    let Some(cells) = state.component_cells.get(&component) else {
+    let Some(cells) = component_cells.get(&component) else {
         return;
     };
     let mut providers = Vec::new();
@@ -311,7 +314,7 @@ fn recompute_component(
     for cell in cells {
         if let Some(facility) = facilities.facility(*cell)
             && let Some(definition) = catalog.definition(facility.definition_id())
-            && let Some(access) = state.cell_access.get(cell).copied()
+            && let Some(access) = cell_access.get(cell).copied()
         {
             providers.push((*cell, definition.clone(), access));
         }
