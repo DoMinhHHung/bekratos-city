@@ -80,8 +80,8 @@ impl Plugin for ServicePlugin {
         app.init_resource::<ServiceState>().add_systems(
             FixedUpdate,
             recompute_services
-                .before(crate::building::advance_buildings)
-                .in_set(SimulationSet::Advance),
+                .after(crate::facility::update_facility_command_messages)
+                .in_set(SimulationSet::ApplyCommands),
         );
     }
 }
