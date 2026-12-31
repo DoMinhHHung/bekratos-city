@@ -832,14 +832,16 @@ mod tests {
     fn identical_command_sequences_replay_all_state_and_outcomes_per_tick() {
         use bevy_ecs::message::Messages;
 
-        fn run_sequence() -> Vec<(
+        type ReplaySnapshot = (
             BuildingState,
             BTreeMap<CellId, Zone>,
             crate::road::RoadNetwork,
             Vec<crate::road::RoadCommandResult>,
             Vec<crate::zoning::ZoneCommandResult>,
             Vec<crate::zoning::CellChanged>,
-        )> {
+        );
+
+        fn run_sequence() -> Vec<ReplaySnapshot> {
             let mut app = lifecycle_app(true, 5);
             let mut replay = Vec::new();
             for _ in 0..9 {
