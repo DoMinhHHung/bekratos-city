@@ -1021,6 +1021,102 @@ mod tests {
         (roads, adjacency)
     }
 
+    fn snapshot_for_adjacency(roads: &RoadNetwork) -> RoadSegmentSnapshot {
+        roads
+            .segments()
+            .map(|segment| {
+                let start = roads.node(segment.start_node()).unwrap().position();
+                let end = roads.node(segment.end_node()).unwrap().position();
+                (
+                    segment.id(),
+                    (segment.start_node(), segment.end_node(), start, end),
+                )
+            })
+            .collect()
+    }
+
+    fn changed_segments_for_test(
+        previous: &RoadSegmentSnapshot,
+        current: &RoadSegmentSnapshot,
+    ) -> Vec<SegmentId> {
+        let mut ids = previous.keys().chain(current.keys()).copied().collect::<BTreeSet<_>>();
+        ids.retain(|id| previous.get(id) != current.get(id));
+        ids.into_iter().collect()
+    }
+
+    #[test]
+    fn incremental_road_adjacency_matches_full_rebuild_after_connect_and_cut() {
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        for (id, start, end) in [
+            (1, (0, 0), (80_000, 0)),
+            (2, (200_000, 0), (280_000, 0)),
+            (3, (400_000, 0), (480_000, 0)),
+        ] {
+            app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
+                id: crate::road::RoadCommandId::new(id),
+                start: crate::road::WorldPos::new(start.0, 0, start.1),
+                end: crate::road::WorldPos::new(end.0, 0, end.1),
+                road_type: crate::road::RoadTypeId::new(1),
+            });
+        }
+        app.world_mut().run_schedule(FixedUpdate);
+
+        let roads_before = app.world().resource::<RoadNetwork>().clone();
+        let snapshot_before = snapshot_for_adjacency(&roads_before);
+        let mut incremental = road_adjacency(&roads_before);
+        assert_eq!(incremental, road_adjacency(&roads_before));
+
+        app.world_mut()
+            .write_message(crate::road::RoadCommand::BuildStraight {
+                id: crate::road::RoadCommandId::new(4),
+                start: crate::road::WorldPos::new(80_000, 0, 0),
+                end: crate::road::WorldPos::new(200_000, 0, 0),
+                road_type: crate::road::RoadTypeId::new(1),
+            });
+        app.world_mut().run_schedule(FixedUpdate);
+
+        let roads_connected = app.world().resource::<RoadNetwork>().clone();
+        let snapshot_connected = snapshot_for_adjacency(&roads_connected);
+        let changed = changed_segments_for_test(&snapshot_before, &snapshot_connected);
+        update_road_adjacency(
+            &mut incremental,
+            &roads_connected,
+            &snapshot_before,
+            &changed,
+            false,
+        );
+        assert_eq!(incremental, road_adjacency(&roads_connected));
+
+        let connector = roads_connected
+            .segments()
+            .find(|segment| {
+                let start = roads_connected.node(segment.start_node()).unwrap().position();
+                let end = roads_connected.node(segment.end_node()).unwrap().position();
+                start.x.min(end.x) == 80_000 && start.x.max(end.x) == 200_000
+            })
+            .expect("connector segment exists")
+            .id();
+        app.world_mut()
+            .write_message(crate::road::RoadCommand::RemoveSegment {
+                id: crate::road::RoadCommandId::new(5),
+                segment_id: connector,
+            });
+        app.world_mut().run_schedule(FixedUpdate);
+
+        let roads_cut = app.world().resource::<RoadNetwork>().clone();
+        let snapshot_cut = snapshot_for_adjacency(&roads_cut);
+        let changed = changed_segments_for_test(&snapshot_connected, &snapshot_cut);
+        update_road_adjacency(
+            &mut incremental,
+            &roads_cut,
+            &snapshot_connected,
+            &changed,
+            false,
+        );
+        assert_eq!(incremental, road_adjacency(&roads_cut));
+    }
+
     #[test]
     fn indexed_road_access_matches_full_segment_scan() {
         let (roads, _) = test_road_chain();
