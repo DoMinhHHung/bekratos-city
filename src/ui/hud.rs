@@ -4,8 +4,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
 use crate::{
-    core::time::GameSpeed,
-    presentation::service_overlay::ServiceOverlayMode,
+    core::time::GameSpeed, presentation::service_overlay::ServiceOverlayMode,
     simulation::schedule::SimulationRunning,
 };
 
