@@ -308,18 +308,6 @@ fn handle_zone_mouse_actions(
         cancel_in_progress_action(&mut state);
         return;
     }
-    if is_pointer_over_ui(&hovered_ui) {
-        if buttons.just_released(MouseButton::Left) {
-            cancel_in_progress_action(&mut state);
-        }
-        return;
-    }
-    let Some(cursor) = state.cursor.map(CellId::from_world_position) else {
-        if buttons.just_released(MouseButton::Left) {
-            cancel_in_progress_action(&mut state);
-        }
-        return;
-    };
     let is_zone_mode = matches!(
         state.mode,
         RoadToolMode::ZoneResidential
@@ -330,6 +318,15 @@ fn handle_zone_mouse_actions(
     if !is_zone_mode {
         return;
     }
+
+    // Losing the pointer (outside the window, unfocused or over the HUD) cancels the drag at once,
+    // even while the button is still held. A road's first point is left alone.
+    let cursor = state.cursor.map(CellId::from_world_position);
+    let Some(cursor) = cursor.filter(|_| !is_pointer_over_ui(&hovered_ui)) else {
+        state.zone_drag_start = None;
+        state.zone_preview = None;
+        return;
+    };
 
     if buttons.just_pressed(MouseButton::Left) {
         state.zone_drag_start = Some(cursor);
@@ -809,6 +806,30 @@ mod tests {
             nearest_segment_within_remove_radius(network, WorldPos::new(0, 0, 0)),
             first
         );
+    }
+
+    #[test]
+    fn losing_the_pointer_cancels_a_zone_drag_but_keeps_a_road_start() {
+        let run = |mode: super::RoadToolMode| {
+            let mut app = App::new();
+            app.add_message::<super::ZoneCommand>();
+            app.insert_resource(ButtonInput::<MouseButton>::default());
+            let mut state = super::RoadToolState {
+                mode,
+                ..Default::default()
+            };
+            state.start = Some(WorldPos::new(0, 0, 0));
+            state.zone_drag_start = Some(super::CellId::new(0, 0));
+            state.cursor = None;
+            app.insert_resource(state);
+            app.add_systems(Update, super::handle_zone_mouse_actions);
+            app.update();
+            let state = app.world().resource::<super::RoadToolState>();
+            (state.start.is_some(), state.zone_drag_start.is_some())
+        };
+
+        assert_eq!(run(super::RoadToolMode::ZoneClear), (true, false));
+        assert_eq!(run(super::RoadToolMode::Build), (true, true));
     }
 
     #[test]
