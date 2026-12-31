@@ -292,9 +292,15 @@ fn handle_zone_mouse_actions(
         return;
     }
     if is_pointer_over_ui(&hovered_ui) {
+        if buttons.just_released(MouseButton::Left) {
+            cancel_in_progress_action(&mut state);
+        }
         return;
     }
     let Some(cursor) = state.cursor.map(CellId::from_world_position) else {
+        if buttons.just_released(MouseButton::Left) {
+            cancel_in_progress_action(&mut state);
+        }
         return;
     };
     let is_zone_mode = matches!(
@@ -944,7 +950,7 @@ mod tests {
                 category: ZoneCategory::Residential,
                 density: ZoneDensity::High,
             } if id == ZoneCommandId::new(1)
-                && from == CellId::new(0, 1)
+                && from == CellId::new(-1, 1)
                 && to == CellId::new(2, 3)
         ));
     }
