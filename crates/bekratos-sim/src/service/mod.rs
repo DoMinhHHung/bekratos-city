@@ -40,6 +40,7 @@ pub struct ServiceCoverage {
 pub struct ServiceState {
     utilities: BTreeMap<CellId, UtilityAllocation>,
     coverage: BTreeMap<CellId, ServiceCoverage>,
+    provider_by_service: BTreeMap<CellId, BTreeMap<FacilityKind, CellId>>,
     node_components: BTreeMap<NodeId, NodeId>,
     cell_components: BTreeMap<CellId, NodeId>,
     cell_access: BTreeMap<CellId, RoadAccess>,
@@ -300,6 +301,7 @@ fn rebuild_topology_cache(
             for cell in cells {
                 state.utilities.remove(cell);
                 state.coverage.remove(cell);
+                state.provider_by_service.remove(cell);
             }
         }
     }
@@ -407,6 +409,7 @@ fn recompute_services(
             for cell in cells {
                 state.utilities.remove(&cell);
                 state.coverage.remove(&cell);
+                state.provider_by_service.remove(&cell);
             }
         }
         return;
@@ -429,12 +432,14 @@ fn recompute_services(
         for cell in cells {
             state.utilities.remove(&cell);
             state.coverage.remove(&cell);
+            state.provider_by_service.remove(&cell);
         }
         let ServiceState {
             component_cells,
             cell_access,
             utilities,
             coverage,
+            provider_by_service,
             provider_distance_cache,
             road_adjacency,
             ..
@@ -446,7 +451,7 @@ fn recompute_services(
             *component,
             (&roads, &buildings, &facilities, &catalog),
             (component_cells, cell_access),
-            (utilities, coverage),
+            (utilities, coverage, provider_by_service),
             (provider_distance_cache, adjacency),
         );
         if state.component_cells.contains_key(component) {
@@ -467,9 +472,10 @@ fn recompute_component(
         &BTreeMap<NodeId, BTreeSet<CellId>>,
         &BTreeMap<CellId, RoadAccess>,
     ),
-    (utilities, coverage): (
+    (utilities, coverage, provider_by_service): (
         &mut BTreeMap<CellId, UtilityAllocation>,
         &mut BTreeMap<CellId, ServiceCoverage>,
+        &mut BTreeMap<CellId, BTreeMap<FacilityKind, CellId>>,
     ),
     (provider_distance_cache, adjacency): (
         &mut BTreeMap<CellId, (RoadAccess, u64, RoadDistanceMap)>,
@@ -597,6 +603,10 @@ fn recompute_component(
                 continue;
             }
             *remaining_capacity -= 1;
+            provider_by_service
+                .entry(building_cell)
+                .or_default()
+                .insert(kind, provider_cell);
             let entry = coverage.entry(building_cell).or_default();
             match kind {
                 FacilityKind::Police => entry.police = true,
