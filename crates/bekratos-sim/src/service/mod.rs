@@ -46,6 +46,7 @@ pub struct ServiceState {
     segment_snapshot: BTreeMap<SegmentId, (NodeId, NodeId)>,
     last_road_revision: Option<u64>,
     recomputed_components: u64,
+    enabled: bool,
 }
 
 impl ServiceState {
@@ -65,6 +66,10 @@ impl ServiceState {
 
     pub const fn recomputed_components(&self) -> u64 {
         self.recomputed_components
+    }
+
+    pub const fn is_enabled(&self) -> bool {
+        self.enabled
     }
 }
 
@@ -260,6 +265,7 @@ fn recompute_services(
         return;
     }
     let Some(catalog) = catalog else {
+        state.enabled = false;
         for component in &dirty {
             if let Some(cells) = state.component_cells.get(component) {
                 for cell in cells {
@@ -271,6 +277,7 @@ fn recompute_services(
         return;
     };
 
+    state.enabled = true;
     for component in &dirty {
         if let Some(cells) = state.component_cells.get(component) {
             for cell in cells {
