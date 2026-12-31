@@ -169,6 +169,25 @@ pub fn can_zone(cell: CellId, roads: &RoadNetwork) -> bool {
 
 /// Zoneable cells of an inclusive rectangle, for previews. Unlike calling [`can_zone`] per cell,
 /// this scans the road network once. Returns `None` above the per-command cell limit.
+/// Checks a set of sparse cells against one shared road-span collection.
+pub(crate) fn zoneable_subset(cells: &[CellId], roads: &RoadNetwork) -> BTreeSet<CellId> {
+    let Some(first) = cells.first().copied() else {
+        return BTreeSet::new();
+    };
+    let min = cells.iter().fold(first, |bounds, cell| {
+        CellId::new(bounds.x.min(cell.x), bounds.z.min(cell.z))
+    });
+    let max = cells.iter().fold(first, |bounds, cell| {
+        CellId::new(bounds.x.max(cell.x), bounds.z.max(cell.z))
+    });
+    let spans = road_spans_near(roads, min, max);
+    cells
+        .iter()
+        .copied()
+        .filter(|cell| zoneable(*cell, &spans))
+        .collect()
+}
+
 pub fn zoneable_cells(from: CellId, to: CellId, roads: &RoadNetwork) -> Option<Vec<CellId>> {
     let min = CellId::new(from.x.min(to.x), from.z.min(to.z));
     let max = CellId::new(from.x.max(to.x), from.z.max(to.z));
