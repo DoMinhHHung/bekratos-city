@@ -104,6 +104,8 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Run tests
+        env:
+          RUST_BACKTRACE: "1"
         run: cargo test --locked --workspace --all-targets --all-features
 
   wasm:
