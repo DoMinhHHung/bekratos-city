@@ -285,6 +285,11 @@ fn rebuild_topology_cache(
     let previous_cell_components = std::mem::take(&mut state.cell_components);
     let previous_cell_access = std::mem::take(&mut state.cell_access);
     let previous_component_cells = std::mem::take(&mut state.component_cells);
+    for cell in &affected_cells {
+        if let Some(old_component) = previous_cell_components.get(cell) {
+            old_affected.insert(*old_component);
+        }
+    }
 
     for old_component in &old_affected {
         if let Some(cells) = previous_component_cells.get(old_component) {
