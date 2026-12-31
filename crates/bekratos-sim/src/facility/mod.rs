@@ -741,6 +741,7 @@ pub fn shortest_node_distances(
 #[derive(Debug, Clone)]
 pub struct RoadDistanceMap {
     source: RoadAccess,
+    max_distance: u64,
     from_start: BTreeMap<crate::road::NodeId, u64>,
     from_end: BTreeMap<crate::road::NodeId, u64>,
 }
@@ -772,7 +773,7 @@ impl RoadDistanceMap {
                 }
             }
         }
-        best
+        best.filter(|distance| *distance <= self.max_distance)
     }
 }
 
@@ -784,6 +785,7 @@ pub(crate) fn road_distances_from_access_with_adjacency(
 ) -> RoadDistanceMap {
     RoadDistanceMap {
         source,
+        max_distance,
         from_start: shortest_node_distances_from_adjacency(
             adjacency,
             source.start_node,
@@ -994,6 +996,11 @@ mod tests {
         };
         let map = road_distances_from_access_with_adjacency(&adjacency, source, 10_000);
         assert_eq!(map.distance_to(at_boundary), Some(10_000));
+        let beyond_boundary = RoadAccess {
+            offset_mm: 10_001,
+            ..source
+        };
+        assert_eq!(map.distance_to(beyond_boundary), None);
     }
 
     #[test]
