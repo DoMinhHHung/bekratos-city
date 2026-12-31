@@ -44,13 +44,19 @@ At an occupied building's scheduled upgrade tick, start the upgrade only if all 
 
 Recompute only when road topology/revision, facility state, or building stage changes. Coalesce changes and run at most once per fixed tick. Recompute only affected connected components; expose a read-only counter of components actually recomputed. An unchanged tick performs no component traversal or full-state scan.
 
-Batch changes and reuse per-component graph/access data. Do not scan all state once per changed cell/facility. Road edits can merge/split components; invalidation must include old and new memberships. If local invalidation cannot be proven for a road revision, full recomputation is acceptable but counted; facility/building changes remain local.
+The service system runs once in `SimulationSet::ApplyCommands`, after facility command processing and result/message publication. It therefore applies facility placement/removal while paused; the `Advance` phase is not required. Building-stage `CellChanged` events emitted during `Advance` are consumed on the next fixed tick.
+
+Cache a road-access candidate index by road revision. When segments are added, removed, or changed, refresh access only for active cells in each changed segment's bounding box expanded by 24,000 mm; preserve cached access for all other cells. Rebuild the connected-component map from the cached access points, and dirty the old and new components touched by the edit. Build road adjacency once per road revision. Cache bounded Dijkstra maps per facility cell and range; invalidate them on road revision or when that facility cell changes. Building-stage changes reallocate only their connected component and reuse provider route maps.
+
+Batch changes and reuse per-component graph/access data. Do not scan all state once per changed cell/facility. Road edits can merge/split components; invalidation must include old and new memberships. If local invalidation cannot be proven for a road revision, full recomputation is acceptable but counted; facility/building changes remain local. A fixed tick coalesces all dirty component IDs in an ordered set and recomputes each component at most once.
 
 ## Required validation
 
 - Insufficient supply and deterministic partial allocation.
 - Two disconnected components do not share supply or services.
 - Connector addition merges networks; removal splits them.
+- A localized road change recomputes only the touched component(s), leaving unrelated components untouched.
+- Indexed road access matches the exact full-segment-scan result for the same cells.
 - Inclusive range boundary and equal-distance provider tie-breaking.
 - Rejected commands preserve state and emit exactly one result.
 - Identical command sequences produce identical state/allocation.
