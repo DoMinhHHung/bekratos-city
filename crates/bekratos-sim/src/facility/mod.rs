@@ -12,7 +12,7 @@ use serde::Deserialize;
 use crate::{
     road::RoadNetwork,
     schedule::SimulationSet,
-    zoning::{CellChanged, CellId, ZoningState, can_zone},
+    zoning::{CellChanged, CellId, ZoningState, can_zone, zoneable_subset},
 };
 
 const CATALOG_VERSION: u32 = 1;
@@ -332,11 +332,11 @@ pub(crate) fn apply_facility_commands(
     mut changed: MessageWriter<CellChanged>,
 ) {
     if roads.is_changed() {
-        let invalid = state
-            .facilities
-            .keys()
-            .copied()
-            .filter(|cell| !can_zone(*cell, &roads))
+        let cells = state.facilities.keys().copied().collect::<Vec<_>>();
+        let zoneable = zoneable_subset(&cells, &roads);
+        let invalid = cells
+            .into_iter()
+            .filter(|cell| !zoneable.contains(cell))
             .collect::<Vec<_>>();
         for cell in invalid {
             state.facilities.remove(&cell);
