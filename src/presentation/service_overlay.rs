@@ -234,8 +234,13 @@ fn sync_service_overlay(
 
 #[cfg(test)]
 mod tests {
-    use super::{OverlayColor, ServiceOverlayMode, service_overlay_color};
-    use crate::simulation::service::{ServiceCoverage, UtilityAllocation};
+    use super::{
+        OverlayColor, ServiceOverlayMode, ServiceOverlayVisual, service_overlay_color,
+    };
+    use crate::simulation::{
+        building::BuildingStage,
+        service::{ServiceCoverage, UtilityAllocation},
+    };
 
     #[test]
     fn overlay_projection_uses_shared_assets_and_tracks_service_state() {
