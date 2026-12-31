@@ -247,6 +247,7 @@ fn attach_cell(
     state.cell_access.remove(&cell);
     state.utilities.remove(&cell);
     state.coverage.remove(&cell);
+    state.provider_by_service.remove(&cell);
 
     if buildings.building(cell).is_none() && !facilities.contains(cell) {
         return;
@@ -640,7 +641,11 @@ fn recompute_component(
                 );
             }
             for (building_cell, _, building_access) in &occupied {
-                if let Some(distance) = cached.2.distance_to(*building_access) {
+                if let Some(distance) = cached
+                    .2
+                    .distance_to(*building_access)
+                    .filter(|distance| *distance <= range)
+                {
                     candidates.push((distance, *building_cell, *provider_cell));
                 }
             }
