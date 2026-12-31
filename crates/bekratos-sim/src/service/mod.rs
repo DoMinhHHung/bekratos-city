@@ -10,8 +10,8 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use crate::{
     building::{BuildingStage, BuildingState},
     facility::{
-        FacilityCatalog, FacilityKind, FacilityState, RoadAccess, road_access,
-        road_distances_from_access,
+        FacilityCatalog, FacilityKind, FacilityState, RoadAccess, RoadAdjacency, RoadDistanceMap,
+        road_access, road_adjacency, road_distances_from_access_with_adjacency,
     },
     road::{NodeId, RoadNetwork, SegmentId},
     schedule::SimulationSet,
@@ -45,6 +45,8 @@ pub struct ServiceState {
     component_cells: BTreeMap<NodeId, BTreeSet<CellId>>,
     segment_snapshot: BTreeMap<SegmentId, (NodeId, NodeId)>,
     last_road_revision: Option<u64>,
+    road_adjacency: Option<(u64, RoadAdjacency)>,
+    provider_distance_cache: BTreeMap<CellId, (RoadAccess, u64, RoadDistanceMap)>,
     recomputed_components: u64,
     enabled: bool,
 }
@@ -275,18 +277,22 @@ fn recompute_services(
     catalog: Option<Res<FacilityCatalog>>,
     mut state: ResMut<ServiceState>,
 ) {
-    let mut dirty = if state.last_road_revision != Some(roads.revision()) {
+    let road_revision_changed = state.last_road_revision != Some(roads.revision());
+    let mut dirty = if road_revision_changed {
+        state.provider_distance_cache.clear();
+        state.road_adjacency = Some((roads.revision(), road_adjacency(&roads)));
         rebuild_topology_cache(&roads, &buildings, &facilities, &mut state)
     } else {
         BTreeSet::new()
     };
 
-    if state.last_road_revision == Some(roads.revision()) {
+    if !road_revision_changed {
         let changed_cells = changes
             .read()
             .map(|change| change.0)
             .collect::<BTreeSet<_>>();
         for cell in changed_cells {
+            state.provider_distance_cache.remove(&cell);
             attach_cell(
                 cell,
                 &roads,
@@ -321,6 +327,13 @@ fn recompute_services(
     };
 
     state.enabled = true;
+    if state
+        .road_adjacency
+        .as_ref()
+        .is_none_or(|(revision, _)| *revision != roads.revision())
+    {
+        state.road_adjacency = Some((roads.revision(), road_adjacency(&roads)));
+    }
     for component in &dirty {
         let cells = state
             .component_cells
@@ -336,16 +349,19 @@ fn recompute_services(
             cell_access,
             utilities,
             coverage,
+            provider_distance_cache,
+            road_adjacency,
             ..
         } = &mut *state;
+        let (_, adjacency) = road_adjacency
+            .as_ref()
+            .expect("road adjacency cache must match the current revision");
         recompute_component(
             *component,
-            &roads,
-            &buildings,
-            &facilities,
-            &catalog,
+            (&roads, &buildings, &facilities, &catalog),
             (component_cells, cell_access),
             (utilities, coverage),
+            (provider_distance_cache, adjacency),
         );
         if state.component_cells.contains_key(component) {
             state.recomputed_components = state.recomputed_components.saturating_add(1);
@@ -355,10 +371,12 @@ fn recompute_services(
 
 fn recompute_component(
     component: NodeId,
-    roads: &RoadNetwork,
-    buildings: &BuildingState,
-    facilities: &FacilityState,
-    catalog: &FacilityCatalog,
+    (roads, buildings, facilities, catalog): (
+        &RoadNetwork,
+        &BuildingState,
+        &FacilityState,
+        &FacilityCatalog,
+    ),
     (component_cells, cell_access): (
         &BTreeMap<NodeId, BTreeSet<CellId>>,
         &BTreeMap<CellId, RoadAccess>,
@@ -366,6 +384,10 @@ fn recompute_component(
     (utilities, coverage): (
         &mut BTreeMap<CellId, UtilityAllocation>,
         &mut BTreeMap<CellId, ServiceCoverage>,
+    ),
+    (provider_distance_cache, adjacency): (
+        &mut BTreeMap<CellId, (RoadAccess, u64, RoadDistanceMap)>,
+        &RoadAdjacency,
     ),
 ) {
     let Some(cells) = component_cells.get(&component) else {
@@ -449,11 +471,32 @@ fn recompute_component(
                 continue;
             };
             capacity.insert(*provider_cell, definition.capacity);
-            let distances = road_distances_from_access(roads, *provider_access);
+            let cached = provider_distance_cache
+                .entry(*provider_cell)
+                .or_insert_with(|| {
+                    (
+                        *provider_access,
+                        range,
+                        road_distances_from_access_with_adjacency(
+                            adjacency,
+                            *provider_access,
+                            range,
+                        ),
+                    )
+                });
+            if cached.0 != *provider_access || cached.1 != range {
+                *cached = (
+                    *provider_access,
+                    range,
+                    road_distances_from_access_with_adjacency(
+                        adjacency,
+                        *provider_access,
+                        range,
+                    ),
+                );
+            }
             for (building_cell, _, building_access) in &occupied {
-                if let Some(distance) = distances.distance_to(*building_access)
-                    && distance <= range
-                {
+                if let Some(distance) = cached.2.distance_to(*building_access) {
                     candidates.push((distance, *building_cell, *provider_cell));
                 }
             }
