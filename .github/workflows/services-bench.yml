@@ -1,6 +1,9 @@
 name: M3 services benchmark
 
 on:
+  push:
+    branches:
+      - feat/m3-services-sim
   workflow_dispatch:
 
 permissions:
