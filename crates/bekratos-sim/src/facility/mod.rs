@@ -476,7 +476,8 @@ fn segment_distance_fraction(
     } else {
         let cross = dx * pz - dz * px;
         let numerator = (cross * cross) as u128;
-        let offset = (dot / i128::from(length)).clamp(0, i128::from(length)) as u64;
+        let projected_squared = (dot * dot / length_squared) as u64;
+        let offset = integer_sqrt(projected_squared).min(length);
         (
             DistanceFraction {
                 numerator,
@@ -641,39 +642,29 @@ pub fn road_distances_from_access(roads: &RoadNetwork, source: RoadAccess) -> Ro
 
 /// Shortest route distance between two road attachments, including same-segment travel.
 pub fn road_distance(roads: &RoadNetwork, first: RoadAccess, second: RoadAccess) -> Option<u64> {
-    if first.segment_id == second.segment_id {
-        return Some(first.offset_mm.abs_diff(second.offset_mm));
-    }
-    let mut best = None;
-    for (source, source_offset) in [
-        (first.start_node, first.offset_mm),
-        (
-            first.end_node,
-            first.length_mm.saturating_sub(first.offset_mm),
-        ),
-    ] {
-        let distances = shortest_node_distances(roads, source);
-        for (target, target_offset) in [
-            (second.start_node, second.offset_mm),
-            (
-                second.end_node,
-                second.length_mm.saturating_sub(second.offset_mm),
-            ),
-        ] {
-            if let Some(path) = distances.get(&target) {
-                let total = source_offset
-                    .saturating_add(*path)
-                    .saturating_add(target_offset);
-                best = Some(best.map_or(total, |current: u64| current.min(total)));
-            }
-        }
-    }
-    best
+    road_distances_from_access(roads, first).distance_to(second)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_square_root_is_exact_at_square_boundaries() {
+        for value in [0, 1, 2, 3, 4, 8, 9, 15, 16, 17, 1_000_000, 2_048_000_000_000_000] {
+            let root = integer_sqrt(value);
+            assert!(root * root <= value);
+            assert!((root + 1).checked_mul(root + 1).is_none_or(|next| next > value));
+        }
+    }
+
+    #[test]
+    fn rational_distance_comparison_is_exact() {
+        let nearer = DistanceFraction { numerator: 1, denominator: 3 };
+        let farther = DistanceFraction { numerator: 2, denominator: 5 };
+        assert_eq!(nearer.cmp_exact(farther), std::cmp::Ordering::Less);
+        assert_eq!(farther.cmp_exact(nearer), std::cmp::Ordering::Greater);
+    }
 
     #[test]
     fn shipped_catalog_is_strict_and_covers_every_building_definition() {
