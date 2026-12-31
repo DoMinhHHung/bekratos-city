@@ -57,10 +57,14 @@ struct OverlayAssets {
 #[derive(Resource, Default)]
 struct OverlayIndex {
     entities: BTreeMap<CellId, (Entity, OverlayColor)>,
+    last_service_recomputations: u64,
 }
 
 #[derive(Component)]
-struct ServiceOverlayVisual(CellId);
+struct ServiceOverlayVisual(
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the overlay projection tests"))]
+    CellId,
+);
 
 pub(crate) struct ServiceOverlayPlugin;
 
@@ -152,7 +156,10 @@ fn sync_service_overlay(
         .read()
         .map(|change| change.0)
         .collect::<std::collections::BTreeSet<_>>();
-    let full_rebuild = mode.is_changed();
+    let recomputations = services.recomputed_components();
+    let full_rebuild = mode.is_changed()
+        || recomputations != index.last_service_recomputations;
+    index.last_service_recomputations = recomputations;
     if !full_rebuild && changed_cells.is_empty() {
         return;
     }
@@ -185,7 +192,7 @@ fn sync_service_overlay(
         };
 
         match (index.entities.get(&cell).copied(), wanted) {
-            (Some((entity, current)), Some(next)) if current == next => {}
+            (Some((_, current)), Some(next)) if current == next => {}
             (Some((entity, _)), Some(next)) => {
                 commands
                     .entity(entity)
