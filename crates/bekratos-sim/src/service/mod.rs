@@ -234,6 +234,12 @@ fn rebuild_topology_cache(
         .collect::<BTreeSet<_>>();
 
     let new_components = node_components(roads);
+    let all_cells = buildings
+        .buildings()
+        .keys()
+        .chain(facilities.facilities().keys())
+        .copied()
+        .collect::<BTreeSet<_>>();
     let mut old_affected = BTreeSet::new();
     let mut new_affected = BTreeSet::new();
     let mut affected_cells = BTreeSet::new();
@@ -247,12 +253,7 @@ fn rebuild_topology_cache(
                 old_affected.insert(*component);
             }
             collect_cells_near_segment(
-                &buildings
-                    .buildings()
-                    .keys()
-                    .chain(facilities.facilities().keys())
-                    .copied()
-                    .collect(),
+                &all_cells,
                 *old_start_pos,
                 *old_end_pos,
                 &mut affected_cells,
@@ -266,12 +267,7 @@ fn rebuild_topology_cache(
                 new_affected.insert(*component);
             }
             collect_cells_near_segment(
-                &buildings
-                    .buildings()
-                    .keys()
-                    .chain(facilities.facilities().keys())
-                    .copied()
-                    .collect(),
+                &all_cells,
                 *new_start_pos,
                 *new_end_pos,
                 &mut affected_cells,
@@ -280,12 +276,6 @@ fn rebuild_topology_cache(
     }
 
     let first_build = state.last_road_revision.is_none();
-    let all_cells = buildings
-        .buildings()
-        .keys()
-        .chain(facilities.facilities().keys())
-        .copied()
-        .collect::<BTreeSet<_>>();
     if first_build {
         new_affected.extend(new_components.values().copied());
         affected_cells.extend(all_cells.iter().copied());
@@ -609,7 +599,6 @@ fn allocate(remaining: &mut BTreeMap<FacilityKind, u64>, kind: FacilityKind, dem
 }
 
 #[cfg(test)]
-#[cfg(test)]
 mod tests {
     #[test]
     fn removing_a_stub_keeps_the_rest_of_the_network_supplied() {
@@ -692,8 +681,6 @@ mod tests {
         tick(&mut app, 2);
         assert_eq!(supplied(&app), 4);
     }
-
-    use super::*;
 
     use super::*;
 
