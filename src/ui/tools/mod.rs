@@ -6,13 +6,18 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::simulation::{
+    building::BuildingState,
+    facility::{
+        FacilityCatalog, FacilityCommand, FacilityCommandError, FacilityCommandId,
+        FacilityCommandResult, FacilityState,
+    },
     road::{
         RoadCommand, RoadCommandId, RoadCommandResult, RoadError, RoadNetwork, RoadTypeId,
         SegmentId, WorldPos,
     },
     zoning::{
         CELL_SIZE_MM, CellId, MAX_ZONE_COMMAND_CELLS, ZoneCategory, ZoneCommand, ZoneCommandError,
-        ZoneCommandId, ZoneCommandResult, ZoneDensity, zoneable_cells,
+        ZoneCommandId, ZoneCommandResult, ZoneDensity, ZoningState, can_zone, zoneable_cells,
     },
 };
 
@@ -28,6 +33,8 @@ pub(super) enum RoadToolMode {
     ZoneCommercial,
     ZoneIndustrial,
     ZoneClear,
+    FacilityPlace,
+    FacilityRemove,
 }
 
 impl RoadToolMode {
@@ -39,6 +46,8 @@ impl RoadToolMode {
             Self::ZoneCommercial => "Zone Commercial (4)",
             Self::ZoneIndustrial => "Zone Industrial (5)",
             Self::ZoneClear => "Clear zones (6)",
+            Self::FacilityPlace => "Place facility (7)",
+            Self::FacilityRemove => "Remove facility (8)",
         }
     }
 }
@@ -47,6 +56,15 @@ impl RoadToolMode {
 struct PreviewCache {
     cursor: WorldPos,
     revision: u64,
+    valid: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FacilityPreviewCache {
+    mode: RoadToolMode,
+    cell: CellId,
+    revision: u64,
+    definition_id: Option<String>,
     valid: bool,
 }
 
@@ -67,9 +85,13 @@ pub(super) struct RoadToolState {
     preview: Option<PreviewCache>,
     zone_drag_start: Option<CellId>,
     zone_preview: Option<ZonePreviewCache>,
+    facility_preview: Option<FacilityPreviewCache>,
+    selected_facility_id: Option<String>,
     zone_density: ZoneDensity,
     latest_zone_command_id: Option<ZoneCommandId>,
     latest_zone_result: Option<Result<(), ZoneCommandError>>,
+    latest_facility_command_id: Option<FacilityCommandId>,
+    latest_facility_result: Option<Result<(), FacilityCommandError>>,
     latest_command_id: Option<RoadCommandId>,
     latest_result: Option<Result<(), RoadError>>,
 }
@@ -84,9 +106,13 @@ impl Default for RoadToolState {
             preview: None,
             zone_drag_start: None,
             zone_preview: None,
+            facility_preview: None,
+            selected_facility_id: None,
             zone_density: ZoneDensity::Low,
             latest_zone_command_id: None,
             latest_zone_result: None,
+            latest_facility_command_id: None,
+            latest_facility_result: None,
             latest_command_id: None,
             latest_result: None,
         }
@@ -104,6 +130,12 @@ impl RoadToolState {
         let value = self.next_command_id;
         self.next_command_id = value.checked_add(1)?;
         Some(ZoneCommandId::new(value))
+    }
+
+    fn allocate_facility_command_id(&mut self) -> Option<FacilityCommandId> {
+        let value = self.next_command_id;
+        self.next_command_id = value.checked_add(1)?;
+        Some(FacilityCommandId::new(value))
     }
 
     pub(super) fn hud_text(&self) -> String {
@@ -134,13 +166,23 @@ impl RoadToolState {
                 format!("Zone command #{} rejected: {error:?}", id.get())
             }
         };
+        let facility_command = match (self.latest_facility_command_id, self.latest_facility_result) {
+            (None, _) => "Last facility command: none".to_owned(),
+            (Some(id), None) => format!("Facility command #{}: pending", id.get()),
+            (Some(id), Some(Ok(()))) => format!("Facility command #{}: accepted", id.get()),
+            (Some(id), Some(Err(error))) => {
+                format!("Facility command #{} rejected: {}", id.get(), facility_error_name(error))
+            }
+        };
         format!(
-            "Tool: {} | Density: {:?}\n{}\n{}\n{}",
+            "Tool: {} | Density: {:?} | Facility: {}\n{}\n{}\n{}\n{}",
             self.mode.label(),
             self.zone_density,
+            self.selected_facility_id.as_deref().unwrap_or("none"),
             cursor,
             command,
-            zone_command
+            zone_command,
+            facility_command
         )
     }
 }
@@ -159,9 +201,11 @@ impl Plugin for ToolsPlugin {
                     handle_tool_shortcuts,
                     handle_mouse_actions,
                     handle_zone_mouse_actions,
+                    handle_facility_mouse_actions,
                     update_build_preview,
                     read_road_command_results,
                     read_zone_command_results,
+                    read_facility_command_results,
                 )
                     .chain(),
             );
@@ -207,7 +251,11 @@ fn update_cursor_from_camera(
         .and_then(|ray| ray_to_world_pos(ray.origin, ray.direction.as_vec3()));
 }
 
-fn handle_tool_shortcuts(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut<RoadToolState>) {
+fn handle_tool_shortcuts(
+    keys: Res<ButtonInput<KeyCode>>,
+    catalog: Option<Res<FacilityCatalog>>,
+    mut state: ResMut<RoadToolState>,
+) {
     if keys.just_pressed(KeyCode::Digit1) {
         state.mode = RoadToolMode::Build;
         cancel_in_progress_action(&mut state);
@@ -231,6 +279,26 @@ fn handle_tool_shortcuts(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut<Road
     if keys.just_pressed(KeyCode::Digit6) {
         state.mode = RoadToolMode::ZoneClear;
         cancel_in_progress_action(&mut state);
+    }
+    if keys.just_pressed(KeyCode::Digit7) {
+        state.mode = RoadToolMode::FacilityPlace;
+        if state.selected_facility_id.is_none() {
+            state.selected_facility_id = catalog
+                .as_ref()
+                .and_then(|catalog| catalog.facilities().keys().next().cloned());
+        }
+        cancel_in_progress_action(&mut state);
+    }
+    if keys.just_pressed(KeyCode::Digit8) {
+        state.mode = RoadToolMode::FacilityRemove;
+        cancel_in_progress_action(&mut state);
+    }
+    if keys.just_pressed(KeyCode::Tab) && state.mode == RoadToolMode::FacilityPlace {
+        if let Some(catalog) = catalog.as_deref() {
+            state.selected_facility_id =
+                next_facility_definition_id(catalog, state.selected_facility_id.as_deref());
+            state.facility_preview = None;
+        }
     }
     if keys.just_pressed(KeyCode::KeyV) {
         state.zone_density = match state.zone_density {
@@ -294,7 +362,9 @@ fn handle_mouse_actions(
         RoadToolMode::ZoneResidential
         | RoadToolMode::ZoneCommercial
         | RoadToolMode::ZoneIndustrial
-        | RoadToolMode::ZoneClear => {}
+        | RoadToolMode::ZoneClear
+        | RoadToolMode::FacilityPlace
+        | RoadToolMode::FacilityRemove => {}
     }
 }
 
@@ -363,7 +433,10 @@ fn handle_zone_mouse_actions(
                     from,
                     to: cursor,
                 }),
-                RoadToolMode::Build | RoadToolMode::Remove => None,
+                RoadToolMode::Build
+                | RoadToolMode::Remove
+                | RoadToolMode::FacilityPlace
+                | RoadToolMode::FacilityRemove => None,
             };
             if let Some(command) = command {
                 commands.write(command);
@@ -384,6 +457,7 @@ fn cancel_in_progress_action(state: &mut RoadToolState) {
     state.preview = None;
     state.zone_drag_start = None;
     state.zone_preview = None;
+    state.facility_preview = None;
 }
 
 fn update_build_preview(
