@@ -837,13 +837,45 @@ mod tests {
     }
 
     #[test]
-    fn identical_command_sequences_produce_identical_building_state() {
-        fn run_sequence() -> BuildingState {
+    fn identical_command_sequences_replay_all_state_and_outcomes_per_tick() {
+        use bevy_ecs::message::Messages;
+
+        type ReplaySnapshot = (
+            BuildingState,
+            BTreeMap<CellId, Zone>,
+            crate::road::RoadNetwork,
+            Vec<crate::road::RoadCommandResult>,
+            Vec<crate::zoning::ZoneCommandResult>,
+            Vec<crate::zoning::CellChanged>,
+        );
+
+        fn run_sequence() -> Vec<ReplaySnapshot> {
             let mut app = lifecycle_app(true, 5);
+            let mut replay = Vec::new();
             for _ in 0..9 {
                 tick(&mut app);
+                replay.push((
+                    app.world().resource::<BuildingState>().clone(),
+                    app.world().resource::<ZoningState>().zones().clone(),
+                    app.world().resource::<crate::road::RoadNetwork>().clone(),
+                    app.world()
+                        .resource::<Messages<crate::road::RoadCommandResult>>()
+                        .iter_current_update_messages()
+                        .cloned()
+                        .collect(),
+                    app.world()
+                        .resource::<Messages<crate::zoning::ZoneCommandResult>>()
+                        .iter_current_update_messages()
+                        .cloned()
+                        .collect(),
+                    app.world()
+                        .resource::<Messages<crate::zoning::CellChanged>>()
+                        .iter_current_update_messages()
+                        .cloned()
+                        .collect(),
+                ));
             }
-            app.world().resource::<BuildingState>().clone()
+            replay
         }
 
         assert_eq!(run_sequence(), run_sequence());
