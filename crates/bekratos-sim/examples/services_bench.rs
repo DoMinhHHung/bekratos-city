@@ -27,7 +27,7 @@ fn main() {
     app.add_plugins(SimulationPlugin);
     let building_catalog = include_str!("../../../assets/buildings/catalog.ron").replace(
         "upgrade_after_ticks: Some(300)",
-        "upgrade_after_ticks: Some(10000)",
+        "upgrade_after_ticks: None",
     );
     app.insert_resource(parse_catalog(&building_catalog).expect("building catalog must parse"));
     app.insert_resource(
@@ -94,13 +94,14 @@ fn main() {
     app.world_mut().run_schedule(FixedUpdate);
     let setup_started = Instant::now();
     let mut ticks = 0_u32;
-    while ticks < 1_500 {
+    while ticks < 2_000 {
         app.world_mut().run_schedule(FixedUpdate);
         ticks += 1;
         let buildings = app
             .world()
             .resource::<bekratos_sim::building::BuildingState>();
         if buildings.buildings().len() == BUILDING_COUNT
+            && buildings.pending_events().is_empty()
             && buildings
                 .buildings()
                 .values()
@@ -109,22 +110,30 @@ fn main() {
             break;
         }
     }
-    app.world_mut().run_schedule(FixedUpdate);
     let setup_elapsed = setup_started.elapsed();
 
-    let occupied_count = app
+    let building_state = app
         .world()
-        .resource::<bekratos_sim::building::BuildingState>()
+        .resource::<bekratos_sim::building::BuildingState>();
+    let building_count = building_state.buildings().len();
+    let occupied_count = building_state
         .buildings()
         .values()
         .filter(|building| building.stage() == BuildingStage::Occupied)
         .count();
-    if occupied_count != BUILDING_COUNT {
+    let pending_event_count = building_state.pending_events().len();
+    if building_count != BUILDING_COUNT
+        || occupied_count != BUILDING_COUNT
+        || pending_event_count != 0
+    {
         eprintln!(
-            "benchmark setup has {occupied_count} occupied buildings; expected {BUILDING_COUNT}"
+            "benchmark setup incomplete: houses={building_count}/{BUILDING_COUNT}, occupied={occupied_count}/{BUILDING_COUNT}, pending_events={pending_event_count}"
         );
         std::process::exit(1);
     }
+
+    // Consume the final occupancy CellChanged events before measuring an idle tick.
+    app.world_mut().run_schedule(FixedUpdate);
 
     // Freeze lifecycle progression so the edit and idle measurements are not contaminated by
     // construction/upgrade events. ApplyCommands and service recomputation remain active.
@@ -173,6 +182,7 @@ fn main() {
     println!("roads_before_edit={before_segments} expected={ROAD_COUNT}");
     println!("houses={building_count} expected={BUILDING_COUNT}");
     println!("occupied_houses={occupied_count} expected={BUILDING_COUNT}");
+    println!("pending_events={pending_event_count} expected=0");
     println!("facilities={facility_count} expected={FACILITY_COUNT}");
     println!(
         "building_ticks={ticks} setup_seconds={:.3}",
@@ -205,6 +215,7 @@ fn main() {
 
     if building_count != BUILDING_COUNT
         || occupied_count != BUILDING_COUNT
+        || pending_event_count != 0
         || facility_count != FACILITY_COUNT
         || before_segments != ROAD_COUNT
     {
