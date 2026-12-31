@@ -154,7 +154,11 @@ fn attach_cell(
     };
     state.cell_components.insert(cell, component);
     state.cell_access.insert(cell, access);
-    state.component_cells.entry(component).or_default().insert(cell);
+    state
+        .component_cells
+        .entry(component)
+        .or_default()
+        .insert(cell);
     dirty.insert(component);
 }
 
@@ -231,7 +235,11 @@ fn rebuild_topology_cache(
         {
             state.cell_components.insert(cell, component);
             state.cell_access.insert(cell, access);
-            state.component_cells.entry(component).or_default().insert(cell);
+            state
+                .component_cells
+                .entry(component)
+                .or_default()
+                .insert(cell);
         }
     }
     new_affected
@@ -252,9 +260,19 @@ fn recompute_services(
     };
 
     if state.last_road_revision == Some(roads.revision()) {
-        let changed_cells = changes.read().map(|change| change.0).collect::<BTreeSet<_>>();
+        let changed_cells = changes
+            .read()
+            .map(|change| change.0)
+            .collect::<BTreeSet<_>>();
         for cell in changed_cells {
-            attach_cell(cell, &roads, &buildings, &facilities, &mut state, &mut dirty);
+            attach_cell(
+                cell,
+                &roads,
+                &buildings,
+                &facilities,
+                &mut state,
+                &mut dirty,
+            );
         }
     } else {
         let _ = changes.read().count();
@@ -267,11 +285,14 @@ fn recompute_services(
     let Some(catalog) = catalog else {
         state.enabled = false;
         for component in &dirty {
-            if let Some(cells) = state.component_cells.get(component) {
-                for cell in cells {
-                    state.utilities.remove(cell);
-                    state.coverage.remove(cell);
-                }
+            let cells = state
+                .component_cells
+                .get(component)
+                .map(|cells| cells.iter().copied().collect::<Vec<_>>())
+                .unwrap_or_default();
+            for cell in cells {
+                state.utilities.remove(&cell);
+                state.coverage.remove(&cell);
             }
         }
         return;
@@ -279,22 +300,32 @@ fn recompute_services(
 
     state.enabled = true;
     for component in &dirty {
-        if let Some(cells) = state.component_cells.get(component) {
-            for cell in cells {
-                state.utilities.remove(cell);
-                state.coverage.remove(cell);
-            }
+        let cells = state
+            .component_cells
+            .get(component)
+            .map(|cells| cells.iter().copied().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for cell in cells {
+            state.utilities.remove(&cell);
+            state.coverage.remove(&cell);
         }
+        let ServiceState {
+            component_cells,
+            cell_access,
+            utilities,
+            coverage,
+            ..
+        } = &mut *state;
         recompute_component(
             *component,
             &roads,
             &buildings,
             &facilities,
             &catalog,
-            &state.component_cells,
-            &state.cell_access,
-            &mut state.utilities,
-            &mut state.coverage,
+            component_cells,
+            cell_access,
+            utilities,
+            coverage,
         );
         if state.component_cells.contains_key(component) {
             state.recomputed_components = state.recomputed_components.saturating_add(1);
@@ -327,7 +358,7 @@ fn recompute_component(
         }
         if let Some(building) = buildings.building(*cell)
             && building.stage() == BuildingStage::Occupied
-            && let Some(access) = state.cell_access.get(cell).copied()
+            && let Some(access) = cell_access.get(cell).copied()
         {
             occupied.push((*cell, building, access));
         }
@@ -349,23 +380,32 @@ fn recompute_component(
 
     for (cell, building, _) in &occupied {
         let definition = building.definition();
-        let Some(demand) = catalog.demand(definition.category, definition.density, definition.level) else {
+        let Some(demand) =
+            catalog.demand(definition.category, definition.density, definition.level)
+        else {
             continue;
         };
-        let electricity = allocate(&mut remaining, FacilityKind::Electricity, demand.electricity);
+        let electricity = allocate(
+            &mut remaining,
+            FacilityKind::Electricity,
+            demand.electricity,
+        );
         let water = allocate(&mut remaining, FacilityKind::Water, demand.water);
         let sewage = allocate(&mut remaining, FacilityKind::Sewage, demand.sewage);
         let waste = allocate(&mut remaining, FacilityKind::Waste, demand.waste);
-        utilities.insert(*cell, UtilityAllocation {
-            electricity,
-            water,
-            sewage,
-            waste,
-            fully_supplied: electricity == demand.electricity
-                && water == demand.water
-                && sewage == demand.sewage
-                && waste == demand.waste,
-        });
+        utilities.insert(
+            *cell,
+            UtilityAllocation {
+                electricity,
+                water,
+                sewage,
+                waste,
+                fully_supplied: electricity == demand.electricity
+                    && water == demand.water
+                    && sewage == demand.sewage
+                    && waste == demand.waste,
+            },
+        );
         coverage.entry(*cell).or_default();
     }
 

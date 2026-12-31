@@ -8,8 +8,11 @@ use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use serde::Deserialize;
 
-use crate::{schedule::{SimulationClock, SimulationSet}, service::ServiceState};
-use crate::zoning::{CellChanged, CellId, Zone, ZoneCategory, ZoneDensity, ZoningState};
+use crate::{
+    schedule::{SimulationClock, SimulationSet},
+    service::ServiceState,
+    zoning::{CellChanged, CellId, Zone, ZoneCategory, ZoneDensity, ZoningState},
+};
 
 const CATALOG_VERSION: u32 = 1;
 const MAX_BUILDINGS_STARTED_PER_TICK: usize = 4;
