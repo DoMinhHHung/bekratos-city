@@ -786,6 +786,125 @@ mod tests {
         );
     }
 
+    fn full_recompute_allocations(
+        app: &bevy_app::App,
+    ) -> (
+        BTreeMap<CellId, super::UtilityAllocation>,
+        BTreeMap<CellId, super::ServiceCoverage>,
+    ) {
+        use crate::schedule::SimulationRunning;
+
+        let mut reference = App::new();
+        reference.add_plugins(crate::SimulationPlugin);
+        reference.insert_resource(app.world().resource::<RoadNetwork>().clone());
+        reference.insert_resource(app.world().resource::<BuildingState>().clone());
+        reference.insert_resource(app.world().resource::<FacilityState>().clone());
+        reference.insert_resource(app.world().resource::<FacilityCatalog>().clone());
+        reference
+            .world_mut()
+            .resource_mut::<SimulationRunning>()
+            .set_running(false);
+        reference.world_mut().run_schedule(bevy_app::FixedUpdate);
+        let state = reference.world().resource::<super::ServiceState>();
+        (state.utilities.clone(), state.coverage.clone())
+    }
+
+    #[test]
+    fn seeded_road_edits_match_full_service_recomputation() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+        use crate::zoning::{ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity};
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            crate::building::parse_catalog(include_str!(
+                "../../../../assets/buildings/catalog.ron"
+            ))
+            .unwrap(),
+        );
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+        for (id, start, end) in [
+            (1, (0, 0), (200_000, 0)),
+            (2, (200_000, 0), (200_000, 100_000)),
+        ] {
+            app.world_mut().write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(id),
+                start: WorldPos::new(start.0, 0, start.1),
+                end: WorldPos::new(end.0, 0, end.1),
+                road_type: RoadTypeId::new(1),
+            });
+        }
+        app.world_mut().write_message(ZoneCommand::SetZone {
+            id: ZoneCommandId::new(3),
+            from: CellId::new(2, 1),
+            to: CellId::new(5, 1),
+            category: ZoneCategory::Residential,
+            density: ZoneDensity::Low,
+        });
+        for (offset, definition) in [
+            "electricity_plant",
+            "water_plant",
+            "sewage_plant",
+            "waste_depot",
+        ]
+        .iter()
+        .enumerate()
+        {
+            app.world_mut().write_message(FacilityCommand::Place {
+                id: FacilityCommandId::new(10 + offset as u64),
+                cell: CellId::new(14 + offset as i64, 1),
+                definition_id: (*definition).to_owned(),
+            });
+        }
+        for _ in 0..80 {
+            app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        }
+
+        let mut seed = 0x5eed_u64;
+        for step in 0..12_u64 {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            if step % 2 == 0 {
+                let z = 400_000 + (step as i64 * 32_000);
+                app.world_mut().write_message(RoadCommand::BuildStraight {
+                    id: RoadCommandId::new(100 + step),
+                    start: WorldPos::new(-200_000, 0, z),
+                    end: WorldPos::new(200_000, 0, z),
+                    road_type: RoadTypeId::new(1),
+                });
+            } else {
+                let segments = app
+                    .world()
+                    .resource::<RoadNetwork>()
+                    .segments()
+                    .map(|segment| segment.id())
+                    .collect::<Vec<_>>();
+                let index = (seed % segments.len() as u64) as usize;
+                app.world_mut().write_message(RoadCommand::RemoveSegment {
+                    id: RoadCommandId::new(100 + step),
+                    segment_id: segments[index],
+                });
+            }
+            app.world_mut().run_schedule(bevy_app::FixedUpdate);
+
+            let incremental = app.world().resource::<super::ServiceState>();
+            let (expected_utilities, expected_coverage) = full_recompute_allocations(&app);
+            assert_eq!(
+                incremental.utilities, expected_utilities,
+                "utility allocations diverged after seeded road edit {step}"
+            );
+            assert_eq!(
+                incremental.coverage, expected_coverage,
+                "service coverage diverged after seeded road edit {step}"
+            );
+        }
+    }
+
     #[test]
     fn utility_allocation_is_partial_and_deterministic() {
         let mut supply = BTreeMap::from([(FacilityKind::Water, 7)]);
