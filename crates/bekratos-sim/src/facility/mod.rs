@@ -10,7 +10,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use serde::Deserialize;
 
 use crate::{
-    road::{RoadNetwork, SegmentId},
+    road::{RoadNetwork, SegmentId, WorldPos},
     schedule::SimulationSet,
     zoning::{CellChanged, CellId, ZoningState, can_zone, zoneable_subset},
 };
