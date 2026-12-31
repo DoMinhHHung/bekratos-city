@@ -38,7 +38,7 @@ crate; do not add dependencies on the Bevy umbrella crate, rendering, assets, pr
 The game crate re-exports the simulation crate as `bekratos_city::simulation` for application and
 integration-test ergonomics. The simulation crate's `SimulationPlugin` owns and installs fixed-tick
 phase ordering; `SimulationSet` is re-exported through `bekratos_city::core::schedule` for
-application compatibility. `core/time.rs` is reserved for M1 pause/speed controls.
+application compatibility. `core/time.rs` owns M1 pause/speed controls (Space toggles pause; bracket keys select 1x–3x speed); this implementation is tracked in open PR #11 pending merge.
 
 ## Build profile trade-offs
 

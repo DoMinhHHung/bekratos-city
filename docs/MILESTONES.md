@@ -33,7 +33,7 @@ Acceptance evidence:
 
 **Status: In Progress**
 
-Milestone 1 is delivered in two ordered stages. M1a and M1b are complete and accepted.
+Milestone 1 is delivered in two ordered stages. M1a and M1b are complete and accepted. The milestone also includes game-time pause/speed controls. Their implementation is in open PR #11; M1 therefore remains In Progress until that PR is merged and the required checks pass on the merged revision.
 
 ### M1a — Road Simulation (Headless)
 
