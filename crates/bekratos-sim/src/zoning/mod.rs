@@ -171,20 +171,67 @@ pub fn can_zone(cell: CellId, roads: &RoadNetwork) -> bool {
 /// this scans the road network once. Returns `None` above the per-command cell limit.
 /// Checks a set of sparse cells against one shared road-span collection.
 pub(crate) fn zoneable_subset(cells: &[CellId], roads: &RoadNetwork) -> BTreeSet<CellId> {
-    let Some(first) = cells.first().copied() else {
+    let cells = cells.iter().copied().collect::<BTreeSet<_>>();
+    if cells.is_empty() {
         return BTreeSet::new();
-    };
-    let min = cells.iter().fold(first, |bounds, cell| {
-        CellId::new(bounds.x.min(cell.x), bounds.z.min(cell.z))
-    });
-    let max = cells.iter().fold(first, |bounds, cell| {
-        CellId::new(bounds.x.max(cell.x), bounds.z.max(cell.z))
-    });
-    let spans = road_spans_near(roads, min, max);
+    }
+
+    let mut frontage = BTreeSet::new();
+    let mut blocked = BTreeSet::new();
+    let padding = i128::from(CANDIDATE_PADDING_MM);
+    let size = i128::from(CELL_SIZE_MM);
+
+    // Visit each road once, then inspect only facility cells in its expanded cell bounds.
+    for segment in roads.segments() {
+        let start = roads
+            .node(segment.start_node())
+            .expect("road segment start node must exist")
+            .position();
+        let end = roads
+            .node(segment.end_node())
+            .expect("road segment end node must exist")
+            .position();
+        let min_x =
+            ((i128::from(start.x.min(end.x)) - padding).div_euclid(size)).clamp(-2_000, 1_999)
+                as i64;
+        let max_x =
+            ((i128::from(start.x.max(end.x)) + padding).div_euclid(size)).clamp(-2_000, 1_999)
+                as i64;
+        let min_z =
+            ((i128::from(start.z.min(end.z)) - padding).div_euclid(size)).clamp(-2_000, 1_999)
+                as i64;
+        let max_z =
+            ((i128::from(start.z.max(end.z)) + padding).div_euclid(size)).clamp(-2_000, 1_999)
+                as i64;
+        if min_x > max_x || min_z > max_z {
+            continue;
+        }
+
+        let lower = CellId::new(min_x, i64::MIN);
+        let upper = CellId::new(max_x, i64::MAX);
+        for cell in cells.range(lower..=upper) {
+            if !(min_z..=max_z).contains(&cell.z) || blocked.contains(cell) {
+                continue;
+            }
+            if segment_square_within_radius(start, end, *cell, ROAD_HALF_WIDTH_MM) {
+                blocked.insert(*cell);
+                frontage.remove(cell);
+            } else if point_within_segment_radius(
+                cell.center(),
+                start,
+                end,
+                ZONE_FRONTAGE_RADIUS_MM,
+            ) {
+                frontage.insert(*cell);
+            }
+        }
+    }
+
     cells
-        .iter()
-        .copied()
-        .filter(|cell| zoneable(*cell, &spans))
+        .into_iter()
+        .filter(|cell| {
+            cell.is_within_world_bounds() && frontage.contains(cell) && !blocked.contains(cell)
+        })
         .collect()
 }
 
