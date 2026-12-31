@@ -4,8 +4,8 @@
 use bevy::prelude::{App, Plugin};
 
 mod building_mesh;
-mod cell_visual;
 mod camera;
+mod cell_visual;
 mod citizen_visual;
 pub(crate) mod effects;
 mod road_mesh;

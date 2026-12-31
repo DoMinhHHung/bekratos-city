@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use crate::simulation::{
     building::{Building, BuildingStage, BuildingState},
-    zoning::{CellChanged, CellId, Zone, ZoneCategory, ZoningState, CELL_SIZE_MM},
+    zoning::{CELL_SIZE_MM, CellChanged, CellId, Zone, ZoneCategory, ZoningState},
 };
 
 const ZONE_SURFACE_Y: f32 = 0.055;
@@ -107,13 +107,8 @@ fn rebuild_cell_visuals(
     }
     index.entities.clear();
     for (&cell, &zone) in zones.zones() {
-        let entities = spawn_cell_visuals(
-            &mut commands,
-            cell,
-            zone,
-            buildings.building(cell),
-            &assets,
-        );
+        let entities =
+            spawn_cell_visuals(&mut commands, cell, zone, buildings.building(cell), &assets);
         index.entities.insert(cell, entities);
     }
 }
@@ -269,8 +264,15 @@ mod tests {
         for entity in entities {
             rebuilt.world_mut().entity_mut(entity).despawn();
         }
-        rebuilt.world_mut().resource_mut::<CellVisualIndex>().entities.clear();
-        rebuilt.world_mut().run_system_once(rebuild_cell_visuals).unwrap();
+        rebuilt
+            .world_mut()
+            .resource_mut::<CellVisualIndex>()
+            .entities
+            .clear();
+        rebuilt
+            .world_mut()
+            .run_system_once(rebuild_cell_visuals)
+            .unwrap();
 
         assert_eq!(zone_visual_cells(&mut rebuilt), incremental_zones);
         assert_eq!(building_visual_cells(&mut rebuilt), incremental_buildings);
