@@ -1,6 +1,6 @@
 //! Road-connected facility placement and strict M3 facility catalog.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::change_detection::DetectChanges;
@@ -380,7 +380,7 @@ fn integer_sqrt(value: u64) -> u64 {
         return value;
     }
     let mut low = 1_u64;
-    let mut high = value.min(u32::MAX as u64 + 1);
+    let mut high = value;
     while low + 1 < high {
         let middle = low + (high - low) / 2;
         if middle <= value / middle {
