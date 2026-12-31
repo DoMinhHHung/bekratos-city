@@ -792,7 +792,11 @@ mod tests {
         let provider = CellId::new(3, 7);
         let mut state = ServiceState::default();
         state.cell_components.insert(cell, component);
-        state.component_cells.entry(component).or_default().insert(cell);
+        state
+            .component_cells
+            .entry(component)
+            .or_default()
+            .insert(cell);
         state.utilities.insert(cell, UtilityAllocation::default());
         state.coverage.insert(cell, ServiceCoverage::default());
         state
@@ -844,10 +848,7 @@ mod tests {
                 .unwrap(),
         );
 
-        for (id, start, end) in [
-            (1, (0, 0), (80_000, 0)),
-            (2, (200_000, 0), (280_000, 0)),
-        ] {
+        for (id, start, end) in [(1, (0, 0), (80_000, 0)), (2, (200_000, 0), (280_000, 0))] {
             app.world_mut().write_message(RoadCommand::BuildStraight {
                 id: RoadCommandId::new(id),
                 start: WorldPos::new(start.0, 0, start.1),
@@ -882,7 +883,11 @@ mod tests {
         }
 
         let building = CellId::new(0, 2);
-        assert!(app.world().resource::<ServiceState>().utilities_satisfied(building));
+        assert!(
+            app.world()
+                .resource::<ServiceState>()
+                .utilities_satisfied(building)
+        );
         assert!(
             app.world()
                 .resource::<BuildingState>()
@@ -903,7 +908,9 @@ mod tests {
         app.world_mut().run_schedule(bevy_app::FixedUpdate);
 
         assert!(
-            !app.world().resource::<ServiceState>().utilities_satisfied(building),
+            !app.world()
+                .resource::<ServiceState>()
+                .utilities_satisfied(building),
             "removing an electricity provider must invalidate its old component even when a different component changes road topology in the same tick"
         );
     }
