@@ -166,6 +166,25 @@ pub fn can_zone(cell: CellId, roads: &RoadNetwork) -> bool {
     zoneable(cell, &road_spans_near(roads, cell, cell))
 }
 
+/// Zoneable cells of an inclusive rectangle, for previews. Unlike calling [`can_zone`] per cell,
+/// this scans the road network once. Returns `None` above the per-command cell limit.
+pub fn zoneable_cells(from: CellId, to: CellId, roads: &RoadNetwork) -> Option<Vec<CellId>> {
+    let min = CellId::new(from.x.min(to.x), from.z.min(to.z));
+    let max = CellId::new(from.x.max(to.x), from.z.max(to.z));
+    let side = |low: i64, high: i64| (i128::from(high) - i128::from(low) + 1) as u128;
+    if side(min.x, max.x).saturating_mul(side(min.z, max.z)) > MAX_ZONE_COMMAND_CELLS as u128 {
+        return None;
+    }
+
+    let spans = road_spans_near(roads, min, max);
+    Some(
+        (min.x..=max.x)
+            .flat_map(|x| (min.z..=max.z).map(move |z| CellId::new(x, z)))
+            .filter(|&cell| zoneable(cell, &spans))
+            .collect(),
+    )
+}
+
 type RoadSpan = (WorldPos, WorldPos);
 
 /// Whether a span's bounding box comes within the frontage radius of the box spanned by two cells.
@@ -408,8 +427,22 @@ fn reconcile_road_zoning_state(roads: &RoadNetwork, state: &mut ZoningState) -> 
     }
 
     let mut removed = Vec::new();
+    // One pass over the network for all candidates, not one pass per candidate.
+    let spans = match candidates
+        .iter()
+        .copied()
+        .reduce(|bounds: CellId, cell| CellId::new(bounds.x.min(cell.x), bounds.z.min(cell.z)))
+    {
+        Some(min) => {
+            let max = candidates.iter().fold(min, |bounds, cell| {
+                CellId::new(bounds.x.max(cell.x), bounds.z.max(cell.z))
+            });
+            road_spans_near(roads, min, max)
+        }
+        None => Vec::new(),
+    };
     for cell in candidates {
-        if !can_zone(cell, roads) && state.zones.remove(&cell).is_some() {
+        if !zoneable(cell, &spans) && state.zones.remove(&cell).is_some() {
             removed.push(cell);
         }
     }
@@ -742,6 +775,31 @@ mod tests {
             }
         }
         frontage
+    }
+
+    #[test]
+    fn batch_eligibility_matches_single_cell_checks() {
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.world_mut()
+            .write_message(crate::road::RoadCommand::BuildStraight {
+                id: crate::road::RoadCommandId::new(1),
+                start: WorldPos::new(-40_000, 0, -3_000),
+                end: WorldPos::new(60_000, 0, 41_000),
+                road_type: crate::road::RoadTypeId::new(1),
+            });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        let roads = app.world().resource::<crate::road::RoadNetwork>();
+
+        let batch = super::zoneable_cells(CellId::new(10, 9), CellId::new(-10, -9), roads)
+            .expect("rectangle is within the limit");
+        let single = (-10..=10)
+            .flat_map(|x| (-9..=9).map(move |z| CellId::new(x, z)))
+            .filter(|&cell| super::can_zone(cell, roads))
+            .collect::<Vec<_>>();
+        assert!(!batch.is_empty());
+        assert_eq!(batch, single);
+        assert!(super::zoneable_cells(CellId::new(0, 0), CellId::new(32, 31), roads).is_none());
     }
 
     #[test]
