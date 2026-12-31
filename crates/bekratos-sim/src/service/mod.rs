@@ -719,6 +719,115 @@ mod tests {
     use super::*;
 
     #[test]
+    fn disconnected_road_components_do_not_share_utilities_or_public_services() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+        use crate::zoning::{ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity};
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            crate::building::parse_catalog(include_str!(
+                "../../../../assets/buildings/catalog.ron"
+            ))
+            .unwrap(),
+        );
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+
+        for (id, start, end) in [
+            (1, (0, 0), (80_000, 0)),
+            (2, (200_000, 0), (280_000, 0)),
+        ] {
+            app.world_mut().write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(id),
+                start: WorldPos::new(start.0, 0, start.1),
+                end: WorldPos::new(end.0, 0, end.1),
+                road_type: RoadTypeId::new(1),
+            });
+        }
+
+        for (id, cell) in [(3, CellId::new(0, 2)), (4, CellId::new(25, 2))] {
+            app.world_mut().write_message(ZoneCommand::SetZone {
+                id: ZoneCommandId::new(id),
+                from: cell,
+                to: cell,
+                category: ZoneCategory::Residential,
+                density: ZoneDensity::Low,
+            });
+        }
+
+        for (offset, definition_id) in [
+            "electricity_plant",
+            "water_plant",
+            "sewage_plant",
+            "waste_depot",
+            "police_station",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            app.world_mut().write_message(FacilityCommand::Place {
+                id: FacilityCommandId::new(10 + offset as u64),
+                cell: CellId::new(offset as i64, 1),
+                definition_id: definition_id.to_owned(),
+            });
+        }
+
+        for _ in 0..60 {
+            app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        }
+
+        let buildings = app.world().resource::<crate::building::BuildingState>();
+        let supplied_cell = CellId::new(0, 2);
+        let isolated_cell = CellId::new(25, 2);
+        for cell in [supplied_cell, isolated_cell] {
+            assert!(
+                matches!(
+                    buildings.building(cell).map(|building| building.stage()),
+                    Some(crate::building::BuildingStage::Occupied)
+                ),
+                "test building {cell:?} must finish construction"
+            );
+        }
+
+        let services = app.world().resource::<ServiceState>();
+        assert!(
+            services.utilities_satisfied(supplied_cell),
+            "the component with all four utility facilities must be fully supplied"
+        );
+        assert!(
+            !services.utilities_satisfied(isolated_cell),
+            "a disconnected component must not borrow utility capacity"
+        );
+        assert_eq!(
+            services.service_coverage(supplied_cell),
+            Some(ServiceCoverage {
+                police: true,
+                ..ServiceCoverage::default()
+            })
+        );
+        assert_eq!(
+            services.service_coverage(isolated_cell),
+            Some(ServiceCoverage::default()),
+            "public-service coverage must not cross disconnected components"
+        );
+        assert_eq!(
+            services
+                .provider_by_service
+                .get(&supplied_cell)
+                .and_then(|providers| providers.get(&FacilityKind::Police)),
+            Some(&CellId::new(4, 1))
+        );
+        assert!(
+            !services.provider_by_service.contains_key(&isolated_cell),
+            "the isolated building must have no public-service provider"
+        );
+    }
+
+    #[test]
     fn equidistant_service_providers_use_cell_id_as_stable_tie_breaker() {
         use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
         use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
