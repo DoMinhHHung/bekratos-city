@@ -725,15 +725,15 @@ pub(crate) fn update_road_adjacency(
     for segment_id in changed_segments {
         if let Some((start_node, end_node, start, end)) = previous.get(segment_id) {
             let length = road_segment_length(*start, *end);
-            if let Some(edges) = adjacency.get_mut(start_node) {
-                if let Ok(position) = edges.binary_search(&(*end_node, length)) {
-                    edges.remove(position);
-                }
+            if let Some(edges) = adjacency.get_mut(start_node)
+                && let Ok(position) = edges.binary_search(&(*end_node, length))
+            {
+                edges.remove(position);
             }
-            if let Some(edges) = adjacency.get_mut(end_node) {
-                if let Ok(position) = edges.binary_search(&(*start_node, length)) {
-                    edges.remove(position);
-                }
+            if let Some(edges) = adjacency.get_mut(end_node)
+                && let Ok(position) = edges.binary_search(&(*start_node, length))
+            {
+                edges.remove(position);
             }
             touched_nodes.insert(*start_node);
             touched_nodes.insert(*end_node);
@@ -894,9 +894,11 @@ mod tests {
         for segment in roads.segments() {
             let start = roads.node(segment.start_node()).unwrap().position();
             let end = roads.node(segment.end_node()).unwrap().position();
-            let dx = (i128::from(end.x) - i128::from(start.x)) as u64;
-            let dz = (i128::from(end.z) - i128::from(start.z)) as u64;
-            let weight = integer_sqrt(dx * dx + dz * dz);
+            let dx = i128::from(end.x) - i128::from(start.x);
+            let dz = i128::from(end.z) - i128::from(start.z);
+            let squared_length = u64::try_from(dx * dx + dz * dz)
+                .expect("road segment squared length fits u64");
+            let weight = integer_sqrt(squared_length);
             let a = indices[&segment.start_node()];
             let b = indices[&segment.end_node()];
             distances[a * count + b] = distances[a * count + b].min(weight);
