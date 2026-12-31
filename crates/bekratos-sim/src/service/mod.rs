@@ -773,6 +773,129 @@ mod tests {
     use super::*;
 
     #[test]
+    fn detaching_a_cell_clears_its_cached_provider_assignment() {
+        let cell = CellId::new(4, 7);
+        let component = NodeId::new(12);
+        let provider = CellId::new(3, 7);
+        let mut state = ServiceState::default();
+        state.cell_components.insert(cell, component);
+        state.component_cells.entry(component).or_default().insert(cell);
+        state.utilities.insert(cell, UtilityAllocation::default());
+        state.coverage.insert(cell, ServiceCoverage::default());
+        state
+            .provider_by_service
+            .entry(cell)
+            .or_default()
+            .insert(FacilityKind::Police, provider);
+        let mut dirty = BTreeSet::new();
+
+        attach_cell(
+            cell,
+            &RoadNetwork::default(),
+            &BuildingState::default(),
+            &FacilityState::default(),
+            &RoadAccessIndex::default(),
+            &mut state,
+            &mut dirty,
+        );
+
+        assert!(dirty.contains(&component));
+        assert!(!state.cell_components.contains_key(&cell));
+        assert!(!state.utilities.contains_key(&cell));
+        assert!(!state.coverage.contains_key(&cell));
+        assert!(!state.provider_by_service.contains_key(&cell));
+        assert!(
+            !state
+                .component_cells
+                .get(&component)
+                .is_some_and(|cells| cells.contains(&cell))
+        );
+    }
+
+    #[test]
+    fn removing_a_facility_with_a_disjoint_road_edit_recomputes_both_components() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+        use crate::zoning::{ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity};
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            crate::building::parse_catalog(include_str!(
+                "../../../../assets/buildings/catalog.ron"
+            ))
+            .unwrap(),
+        );
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+
+        for (id, start, end) in [
+            (1, (0, 0), (80_000, 0)),
+            (2, (200_000, 0), (280_000, 0)),
+        ] {
+            app.world_mut().write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(id),
+                start: WorldPos::new(start.0, 0, start.1),
+                end: WorldPos::new(end.0, 0, end.1),
+                road_type: RoadTypeId::new(1),
+            });
+        }
+        app.world_mut().write_message(ZoneCommand::SetZone {
+            id: ZoneCommandId::new(3),
+            from: CellId::new(0, 2),
+            to: CellId::new(0, 2),
+            category: ZoneCategory::Residential,
+            density: ZoneDensity::Low,
+        });
+        for (offset, definition_id) in [
+            "electricity_plant",
+            "water_plant",
+            "sewage_plant",
+            "waste_depot",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            app.world_mut().write_message(FacilityCommand::Place {
+                id: FacilityCommandId::new(10 + offset as u64),
+                cell: CellId::new(offset as i64, 1),
+                definition_id: definition_id.to_owned(),
+            });
+        }
+        for _ in 0..60 {
+            app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        }
+
+        let building = CellId::new(0, 2);
+        assert!(app.world().resource::<ServiceState>().utilities_satisfied(building));
+        assert!(
+            app.world()
+                .resource::<BuildingState>()
+                .building(building)
+                .is_some_and(|building| building.stage() == BuildingStage::Occupied)
+        );
+
+        app.world_mut().write_message(FacilityCommand::Remove {
+            id: FacilityCommandId::new(20),
+            cell: CellId::new(0, 1),
+        });
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(21),
+            start: WorldPos::new(280_000, 0, 0),
+            end: WorldPos::new(320_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+
+        assert!(
+            !app.world().resource::<ServiceState>().utilities_satisfied(building),
+            "removing an electricity provider must invalidate its old component even when a different component changes road topology in the same tick"
+        );
+    }
+
+    #[test]
     fn disconnected_road_components_do_not_share_utilities_or_public_services() {
         use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
         use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
