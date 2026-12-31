@@ -3,7 +3,11 @@
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
-use crate::{core::time::GameSpeed, simulation::schedule::SimulationRunning};
+use crate::{
+    core::time::GameSpeed,
+    presentation::service_overlay::ServiceOverlayMode,
+    simulation::schedule::SimulationRunning,
+};
 
 use super::tools::RoadToolState;
 
@@ -24,9 +28,10 @@ fn spawn_road_hud(
     state: Res<RoadToolState>,
     running: Res<SimulationRunning>,
     speed: Res<GameSpeed>,
+    overlay: Res<ServiceOverlayMode>,
 ) {
     commands.spawn((
-        Text::new(hud_text(&state, &running, *speed)),
+        Text::new(hud_text(&state, &running, *speed, *overlay)),
         TextFont {
             font_size: FontSize::Px(14.0),
             ..default()
@@ -49,9 +54,10 @@ fn update_road_hud(
     state: Res<RoadToolState>,
     running: Res<SimulationRunning>,
     speed: Res<GameSpeed>,
+    overlay: Res<ServiceOverlayMode>,
     mut labels: Query<&mut Text, With<RoadHud>>,
 ) {
-    let content = hud_text(&state, &running, *speed);
+    let content = hud_text(&state, &running, *speed, *overlay);
     for mut label in &mut labels {
         if label.0 != content {
             label.0.clone_from(&content);
@@ -59,9 +65,14 @@ fn update_road_hud(
     }
 }
 
-fn hud_text(state: &RoadToolState, running: &SimulationRunning, speed: GameSpeed) -> String {
+fn hud_text(
+    state: &RoadToolState,
+    running: &SimulationRunning,
+    speed: GameSpeed,
+    overlay: ServiceOverlayMode,
+) -> String {
     format!(
-        "{}\nSimulation: {} | speed: {}x\nSpace pause/resume | [ ] speed | 3/4/5 zone | 6 clear zone | V density",
+        "{}\nSimulation: {} | speed: {}x | overlay: {}\nSpace pause/resume | [ ] speed | 3/4/5 zone | 6 clear | 7 facility | Tab type | 8 remove | O overlay | V density",
         state.hud_text(),
         if running.is_running() {
             "Running"
@@ -69,5 +80,6 @@ fn hud_text(state: &RoadToolState, running: &SimulationRunning, speed: GameSpeed
             "Paused"
         },
         speed.multiplier(),
+        overlay.label(),
     )
 }
