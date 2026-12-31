@@ -3,15 +3,15 @@
 
 use std::time::Instant;
 
-use bevy_app::{App, FixedUpdate};
 use bekratos_sim::{
     SimulationPlugin,
     building::{BuildingStage, parse_catalog},
-    facility::{FacilityCommand, FacilityCommandId, FacilityCatalog, parse_facility_catalog},
+    facility::{FacilityCatalog, FacilityCommand, FacilityCommandId, parse_facility_catalog},
     road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, SegmentId, WorldPos},
     service::ServiceState,
     zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity},
 };
+use bevy_app::{App, FixedUpdate};
 
 const ROWS: [i64; 5] = [-700, -350, 0, 350, 700];
 const SEGMENTS_PER_ROW: u64 = 1_000;
@@ -34,7 +34,7 @@ fn main() {
     );
 
     let mut command_id = 1_u64;
-    for (row_index, row) in ROWS.iter().copied().enumerate() {
+    for row in ROWS.iter().copied() {
         let z_mm = row * 8_000;
         for segment in 0..SEGMENTS_PER_ROW {
             let start_x = -4_000_000 + segment as i64 * 8_000;
@@ -95,7 +95,9 @@ fn main() {
     while ticks < 1_500 {
         app.world_mut().run_schedule(FixedUpdate);
         ticks += 1;
-        let buildings = app.world().resource::<bekratos_sim::building::BuildingState>();
+        let buildings = app
+            .world()
+            .resource::<bekratos_sim::building::BuildingState>();
         if buildings.buildings().len() == BUILDING_COUNT
             && buildings
                 .buildings()
@@ -147,16 +149,27 @@ fn main() {
     println!("roads_before_edit={before_segments} expected={ROAD_COUNT}");
     println!("houses={building_count} expected={BUILDING_COUNT}");
     println!("facilities={facility_count} expected={FACILITY_COUNT}");
-    println!("building_ticks={ticks} setup_seconds={:.3}", setup_elapsed.as_secs_f64());
+    println!(
+        "building_ticks={ticks} setup_seconds={:.3}",
+        setup_elapsed.as_secs_f64()
+    );
     println!(
         "road_edit_ms={:.3} target_ms<10 result={}",
         edit_elapsed.as_secs_f64() * 1_000.0,
-        if edit_elapsed.as_secs_f64() < 0.010 { "PASS" } else { "MISS" }
+        if edit_elapsed.as_secs_f64() < 0.010 {
+            "PASS"
+        } else {
+            "MISS"
+        }
     );
     println!(
         "unchanged_tick_ms={:.3} target_ms<0.1 result={}",
         idle_elapsed.as_secs_f64() * 1_000.0,
-        if idle_elapsed.as_secs_f64() < 0.000_1 { "PASS" } else { "MISS" }
+        if idle_elapsed.as_secs_f64() < 0.000_1 {
+            "PASS"
+        } else {
+            "MISS"
+        }
     );
     println!(
         "recomputed_components={} services_enabled={} catalog_definitions={}",
