@@ -5,9 +5,9 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::simulation::road::{
-    RoadCommand, RoadCommandId, RoadCommandResult, RoadError, RoadNetwork, RoadTypeId, SegmentId,
-    WorldPos,
+use crate::simulation::{
+    road::{RoadCommand, RoadCommandId, RoadCommandResult, RoadError, RoadNetwork, RoadTypeId, SegmentId, WorldPos},
+    zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandError, ZoneCommandId, ZoneCommandResult, ZoneDensity, zoneable_cells, CELL_SIZE_MM},
 };
 
 const ROAD_TYPE_ID: u32 = 1;
@@ -18,13 +18,21 @@ const PREVIEW_HEIGHT_METRES: f32 = 0.08;
 pub(super) enum RoadToolMode {
     Build,
     Remove,
+    ZoneResidential,
+    ZoneCommercial,
+    ZoneIndustrial,
+    ZoneClear,
 }
 
 impl RoadToolMode {
     fn label(self) -> &'static str {
         match self {
-            Self::Build => "Build (1)",
-            Self::Remove => "Remove (2)",
+            Self::Build => "Build road (1)",
+            Self::Remove => "Remove road (2)",
+            Self::ZoneResidential => "Zone Residential (3)",
+            Self::ZoneCommercial => "Zone Commercial (4)",
+            Self::ZoneIndustrial => "Zone Industrial (5)",
+            Self::ZoneClear => "Clear zones (6)",
         }
     }
 }
@@ -36,6 +44,14 @@ struct PreviewCache {
     valid: bool,
 }
 
+#[derive(Debug, Clone)]
+struct ZonePreviewCache {
+    from: CellId,
+    to: CellId,
+    revision: u64,
+    eligible: Option<Vec<CellId>>,
+}
+
 #[derive(Resource, Debug)]
 pub(super) struct RoadToolState {
     mode: RoadToolMode,
@@ -43,6 +59,11 @@ pub(super) struct RoadToolState {
     start: Option<WorldPos>,
     cursor: Option<WorldPos>,
     preview: Option<PreviewCache>,
+    zone_drag_start: Option<CellId>,
+    zone_preview: Option<ZonePreviewCache>,
+    zone_density: ZoneDensity,
+    latest_zone_command_id: Option<ZoneCommandId>,
+    latest_zone_result: Option<Result<(), ZoneCommandError>>,
     latest_command_id: Option<RoadCommandId>,
     latest_result: Option<Result<(), RoadError>>,
 }
@@ -55,6 +76,11 @@ impl Default for RoadToolState {
             start: None,
             cursor: None,
             preview: None,
+            zone_drag_start: None,
+            zone_preview: None,
+            zone_density: ZoneDensity::Low,
+            latest_zone_command_id: None,
+            latest_zone_result: None,
             latest_command_id: None,
             latest_result: None,
         }
@@ -88,7 +114,16 @@ impl RoadToolState {
             }
         };
 
-        format!("Road Tool: {}\n{}\n{}", self.mode.label(), cursor, command)
+        let zone_command = match (self.latest_zone_command_id, self.latest_zone_result) {
+            (None, _) => "Last zone command: none".to_owned(),
+            (Some(id), None) => format!("Zone command #{}: pending", id.get()),
+            (Some(id), Some(Ok(()))) => format!("Zone command #{}: accepted", id.get()),
+            (Some(id), Some(Err(error))) => format!("Zone command #{} rejected: {error:?}", id.get()),
+        };
+        format!(
+            "Tool: {} | Density: {:?}\n{}\n{}\n{}",
+            self.mode.label(), self.zone_density, cursor, command, zone_command
+        )
     }
 }
 
@@ -105,8 +140,10 @@ impl Plugin for ToolsPlugin {
                     update_cursor_from_camera,
                     handle_tool_shortcuts,
                     handle_mouse_actions,
+                    handle_zone_mouse_actions,
                     update_build_preview,
                     read_road_command_results,
+                    read_zone_command_results,
                 )
                     .chain(),
             );
@@ -161,6 +198,29 @@ fn handle_tool_shortcuts(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut<Road
         state.mode = RoadToolMode::Remove;
         cancel_in_progress_action(&mut state);
     }
+    if keys.just_pressed(KeyCode::Digit3) {
+        state.mode = RoadToolMode::ZoneResidential;
+        cancel_in_progress_action(&mut state);
+    }
+    if keys.just_pressed(KeyCode::Digit4) {
+        state.mode = RoadToolMode::ZoneCommercial;
+        cancel_in_progress_action(&mut state);
+    }
+    if keys.just_pressed(KeyCode::Digit5) {
+        state.mode = RoadToolMode::ZoneIndustrial;
+        cancel_in_progress_action(&mut state);
+    }
+    if keys.just_pressed(KeyCode::Digit6) {
+        state.mode = RoadToolMode::ZoneClear;
+        cancel_in_progress_action(&mut state);
+    }
+    if keys.just_pressed(KeyCode::KeyV) {
+        state.zone_density = match state.zone_density {
+            ZoneDensity::Low => ZoneDensity::High,
+            ZoneDensity::High => ZoneDensity::Low,
+        };
+        state.zone_preview = None;
+    }
     if keys.just_pressed(KeyCode::Escape) {
         cancel_in_progress_action(&mut state);
     }
@@ -214,6 +274,68 @@ fn handle_mouse_actions(
                 state.latest_result = None;
             }
         }
+        RoadToolMode::ZoneResidential
+        | RoadToolMode::ZoneCommercial
+        | RoadToolMode::ZoneIndustrial
+        | RoadToolMode::ZoneClear => {}
+    }
+}
+
+fn handle_zone_mouse_actions(
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut state: ResMut<RoadToolState>,
+    mut commands: MessageWriter<ZoneCommand>,
+    hovered_ui: Query<&Hovered, With<Node>>,
+) {
+    if buttons.just_pressed(MouseButton::Right) {
+        cancel_in_progress_action(&mut state);
+        return;
+    }
+    if is_pointer_over_ui(&hovered_ui) {
+        return;
+    }
+    let Some(cursor) = state.cursor.map(CellId::from_world_position) else {
+        return;
+    };
+    let is_zone_mode = matches!(
+        state.mode,
+        RoadToolMode::ZoneResidential
+            | RoadToolMode::ZoneCommercial
+            | RoadToolMode::ZoneIndustrial
+            | RoadToolMode::ZoneClear
+    );
+    if !is_zone_mode {
+        return;
+    }
+
+    if buttons.just_pressed(MouseButton::Left) {
+        state.zone_drag_start = Some(cursor);
+        state.zone_preview = None;
+    }
+    if buttons.just_released(MouseButton::Left) {
+        if let Some(from) = state.zone_drag_start.take()
+            && let Some(id) = state.allocate_command_id()
+        {
+            let command = match state.mode {
+                RoadToolMode::ZoneResidential => Some(ZoneCommand::SetZone {
+                    id, from, to: cursor, category: ZoneCategory::Residential, density: state.zone_density,
+                }),
+                RoadToolMode::ZoneCommercial => Some(ZoneCommand::SetZone {
+                    id, from, to: cursor, category: ZoneCategory::Commercial, density: state.zone_density,
+                }),
+                RoadToolMode::ZoneIndustrial => Some(ZoneCommand::SetZone {
+                    id, from, to: cursor, category: ZoneCategory::Industrial, density: state.zone_density,
+                }),
+                RoadToolMode::ZoneClear => Some(ZoneCommand::ClearZone { id, from, to: cursor }),
+                RoadToolMode::Build | RoadToolMode::Remove => None,
+            };
+            if let Some(command) = command {
+                commands.write(command);
+                state.latest_zone_command_id = Some(id);
+                state.latest_zone_result = None;
+            }
+        }
+        state.zone_preview = None;
     }
 }
 
@@ -224,6 +346,8 @@ fn is_pointer_over_ui(hovered_ui: &Query<&Hovered, With<Node>>) -> bool {
 fn cancel_in_progress_action(state: &mut RoadToolState) {
     state.start = None;
     state.preview = None;
+    state.zone_drag_start = None;
+    state.zone_preview = None;
 }
 
 fn update_build_preview(
@@ -231,6 +355,38 @@ fn update_build_preview(
     mut state: ResMut<RoadToolState>,
     mut gizmos: Gizmos,
 ) {
+    if let Some(from) = state.zone_drag_start
+        && let Some(cursor) = state.cursor
+        && matches!(
+            state.mode,
+            RoadToolMode::ZoneResidential
+                | RoadToolMode::ZoneCommercial
+                | RoadToolMode::ZoneIndustrial
+                | RoadToolMode::ZoneClear
+        )
+    {
+        let to = CellId::from_world_position(cursor);
+        let min = CellId::new(from.x.min(to.x), from.z.min(to.z));
+        let max = CellId::new(from.x.max(to.x), from.z.max(to.z));
+        let revision = network.revision();
+        let cache_matches = state.zone_preview.as_ref().is_some_and(|preview| {
+            preview.from == min && preview.to == max && preview.revision == revision
+        });
+        if !cache_matches {
+            state.zone_preview = Some(ZonePreviewCache {
+                from: min,
+                to: max,
+                revision,
+                eligible: zoneable_cells(min, max, &network),
+            });
+        }
+        if let Some(preview) = state.zone_preview.as_ref() {
+            draw_zone_preview(&mut gizmos, preview);
+        }
+        state.preview = None;
+        return;
+    }
+
     let (Some(start), Some(cursor)) = (state.start, state.cursor) else {
         state.preview = None;
         return;
@@ -271,6 +427,64 @@ fn update_build_preview(
         world_position_to_bevy(cursor) + Vec3::Y * PREVIEW_HEIGHT_METRES,
         color,
     );
+}
+
+fn draw_zone_preview(gizmos: &mut Gizmos, preview: &ZonePreviewCache) {
+    let eligible = preview.eligible.as_deref();
+    let Some(eligible) = eligible else {
+        let min_x = preview.from.x as f32 * CELL_SIZE_MM as f32 / 1_000.0;
+        let min_z = preview.from.z as f32 * CELL_SIZE_MM as f32 / 1_000.0;
+        let max_x = (preview.to.x + 1) as f32 * CELL_SIZE_MM as f32 / 1_000.0;
+        let max_z = (preview.to.z + 1) as f32 * CELL_SIZE_MM as f32 / 1_000.0;
+        draw_rectangle_outline(gizmos, min_x, min_z, max_x, max_z, Color::srgb(0.95, 0.12, 0.1));
+        return;
+    };
+
+    for x in preview.from.x..=preview.to.x {
+        for z in preview.from.z..=preview.to.z {
+            let cell = CellId::new(x, z);
+            let min_x = x as f32 * CELL_SIZE_MM as f32 / 1_000.0;
+            let min_z = z as f32 * CELL_SIZE_MM as f32 / 1_000.0;
+            let max_x = min_x + CELL_SIZE_MM as f32 / 1_000.0;
+            let max_z = min_z + CELL_SIZE_MM as f32 / 1_000.0;
+            let color = if eligible.contains(&cell) {
+                Color::srgb(0.15, 0.9, 0.3)
+            } else {
+                Color::srgb(0.95, 0.15, 0.1)
+            };
+            draw_rectangle_outline(gizmos, min_x, min_z, max_x, max_z, color);
+        }
+    }
+}
+
+fn draw_rectangle_outline(
+    gizmos: &mut Gizmos,
+    min_x: f32,
+    min_z: f32,
+    max_x: f32,
+    max_z: f32,
+    color: Color,
+) {
+    let y = 0.085;
+    let a = Vec3::new(min_x, y, min_z);
+    let b = Vec3::new(max_x, y, min_z);
+    let c = Vec3::new(max_x, y, max_z);
+    let d = Vec3::new(min_x, y, max_z);
+    gizmos.line(a, b, color);
+    gizmos.line(b, c, color);
+    gizmos.line(c, d, color);
+    gizmos.line(d, a, color);
+}
+
+fn read_zone_command_results(
+    mut results: MessageReader<ZoneCommandResult>,
+    mut state: ResMut<RoadToolState>,
+) {
+    for result in results.read() {
+        if state.latest_zone_command_id == Some(result.command_id) {
+            state.latest_zone_result = Some(result.result.as_ref().map(|_| ()).map_err(|error| *error));
+        }
+    }
 }
 
 fn read_road_command_results(
