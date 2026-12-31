@@ -685,6 +685,108 @@ mod tests {
     use super::*;
 
     #[test]
+    fn services_recompute_while_paused_and_idle_ticks_do_not_recompute() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+        use crate::schedule::SimulationRunning;
+        use crate::zoning::CellId;
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+        app.world_mut()
+            .resource_mut::<SimulationRunning>()
+            .set_running(false);
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(1),
+            start: WorldPos::new(0, 0, 0),
+            end: WorldPos::new(80_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        app.world_mut().write_message(FacilityCommand::Place {
+            id: FacilityCommandId::new(2),
+            cell: CellId::new(0, 1),
+            definition_id: "electricity_plant".to_owned(),
+        });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+
+        let state = app.world().resource::<ServiceState>();
+        assert!(state.is_enabled());
+        assert!(state.recomputed_components() > 0);
+        let recomputations = state.recomputed_components();
+
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        assert_eq!(
+            app.world().resource::<ServiceState>().recomputed_components(),
+            recomputations
+        );
+        assert_eq!(
+            app.world().resource::<crate::schedule::SimulationClock>().tick(),
+            0
+        );
+    }
+
+    #[test]
+    fn public_service_range_includes_exact_boundary_and_excludes_beyond() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+        use crate::zoning::{
+            CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity,
+        };
+
+        let facility_source = include_str!("../../../../assets/services/facilities.ron")
+            .replace("range_mm: Some(80000)", "range_mm: Some(24000)");
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            crate::building::parse_catalog(include_str!(
+                "../../../../assets/buildings/catalog.ron"
+            ))
+            .unwrap(),
+        );
+        app.insert_resource(parse_facility_catalog(&facility_source).unwrap());
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(1),
+            start: WorldPos::new(0, 0, 0),
+            end: WorldPos::new(200_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().write_message(ZoneCommand::SetZone {
+            id: ZoneCommandId::new(2),
+            from: CellId::new(3, 1),
+            to: CellId::new(4, 1),
+            category: ZoneCategory::Residential,
+            density: ZoneDensity::Low,
+        });
+        app.world_mut().write_message(FacilityCommand::Place {
+            id: FacilityCommandId::new(3),
+            cell: CellId::new(0, 1),
+            definition_id: "police_station".to_owned(),
+        });
+
+        for _ in 0..8 {
+            app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        }
+
+        let services = app.world().resource::<ServiceState>();
+        assert_eq!(
+            services.service_coverage(CellId::new(3, 1)),
+            Some(ServiceCoverage {
+                police: true,
+                ..ServiceCoverage::default()
+            })
+        );
+        assert_eq!(
+            services.service_coverage(CellId::new(4, 1)),
+            Some(ServiceCoverage::default())
+        );
+    }
+
+    #[test]
     fn utility_allocation_is_partial_and_deterministic() {
         let mut supply = BTreeMap::from([(FacilityKind::Water, 7)]);
         assert_eq!(allocate(&mut supply, FacilityKind::Water, 5), 5);
