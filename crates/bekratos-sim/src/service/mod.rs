@@ -271,11 +271,9 @@ fn attach_cell(
 
 fn rebuild_topology_cache(
     roads: &RoadNetwork,
-    buildings: &BuildingState,
-    facilities: &FacilityState,
+    (buildings, facilities): (&BuildingState, &FacilityState),
     access_index: &RoadAccessIndex,
-    changed_cells: &BTreeSet<CellId>,
-    changed_segments: &[SegmentId],
+    (changed_cells, changed_segments): (&BTreeSet<CellId>, &[SegmentId]),
     current_snapshot: BTreeMap<
         SegmentId,
         (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos),
@@ -319,7 +317,7 @@ fn rebuild_topology_cache(
                     &mut affected_cells,
                 );
             }
-            if let Some((start, end, new_start_pos, new_end_pos)) = current_snapshot.get(id) {
+            if let Some((_, _, new_start_pos, new_end_pos)) = current_snapshot.get(id) {
                 collect_cells_near_segment(
                     &state.cell_components,
                     *new_start_pos,
@@ -434,11 +432,9 @@ fn recompute_services(
         state.road_adjacency = Some((roads.revision(), road_adjacency(&roads)));
         rebuild_topology_cache(
             &roads,
-            &buildings,
-            &facilities,
+            (&buildings, &facilities),
             &access_index,
-            &changed_cells,
-            &changed_segments,
+            (&changed_cells, &changed_segments),
             current_snapshot,
             &mut state,
         )
