@@ -103,7 +103,8 @@ tests, and relevant platform checks before requesting review. Keep authoritative
 
 - **M0 — Foundation:** Done.
 - **M1a — Road Simulation (Headless):** Done.
-- **M1b — Road Presentation + Tool:** In Progress.
+- **M1b — Road Presentation + Tool:** Done.
+- **M1 — Road System:** In Progress; pause/speed controls are implemented in open PR #11 and await merge plus required CI.
 
 The authoritative milestone scope and acceptance criteria live in [Milestones](docs/MILESTONES.md).
 
