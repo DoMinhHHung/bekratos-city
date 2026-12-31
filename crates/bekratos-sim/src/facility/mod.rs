@@ -651,17 +651,40 @@ mod tests {
 
     #[test]
     fn integer_square_root_is_exact_at_square_boundaries() {
-        for value in [0, 1, 2, 3, 4, 8, 9, 15, 16, 17, 1_000_000, 2_048_000_000_000_000] {
+        for value in [
+            0,
+            1,
+            2,
+            3,
+            4,
+            8,
+            9,
+            15,
+            16,
+            17,
+            1_000_000,
+            2_048_000_000_000_000,
+        ] {
             let root = integer_sqrt(value);
             assert!(root * root <= value);
-            assert!((root + 1).checked_mul(root + 1).is_none_or(|next| next > value));
+            assert!(
+                (root + 1)
+                    .checked_mul(root + 1)
+                    .is_none_or(|next| next > value)
+            );
         }
     }
 
     #[test]
     fn rational_distance_comparison_is_exact() {
-        let nearer = DistanceFraction { numerator: 1, denominator: 3 };
-        let farther = DistanceFraction { numerator: 2, denominator: 5 };
+        let nearer = DistanceFraction {
+            numerator: 1,
+            denominator: 3,
+        };
+        let farther = DistanceFraction {
+            numerator: 2,
+            denominator: 5,
+        };
         assert_eq!(nearer.cmp_exact(farther), std::cmp::Ordering::Less);
         assert_eq!(farther.cmp_exact(nearer), std::cmp::Ordering::Greater);
     }
