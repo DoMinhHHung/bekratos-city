@@ -933,6 +933,7 @@ mod tests {
         }
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
         app.world_mut().run_schedule(Update);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
         assert!(app.world().resource::<SeenZoneCommands>().0.is_empty());
 
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
@@ -970,6 +971,7 @@ mod tests {
         }
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
         app.world_mut().run_schedule(Update);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
         app.world_mut().run_schedule(Update);
