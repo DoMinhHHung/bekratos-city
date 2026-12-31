@@ -191,18 +191,14 @@ pub(crate) fn zoneable_subset(cells: &[CellId], roads: &RoadNetwork) -> BTreeSet
             .node(segment.end_node())
             .expect("road segment end node must exist")
             .position();
-        let min_x =
-            ((i128::from(start.x.min(end.x)) - padding).div_euclid(size)).clamp(-2_000, 1_999)
-                as i64;
-        let max_x =
-            ((i128::from(start.x.max(end.x)) + padding).div_euclid(size)).clamp(-2_000, 1_999)
-                as i64;
-        let min_z =
-            ((i128::from(start.z.min(end.z)) - padding).div_euclid(size)).clamp(-2_000, 1_999)
-                as i64;
-        let max_z =
-            ((i128::from(start.z.max(end.z)) + padding).div_euclid(size)).clamp(-2_000, 1_999)
-                as i64;
+        let min_x = ((i128::from(start.x.min(end.x)) - padding).div_euclid(size))
+            .clamp(-2_000, 1_999) as i64;
+        let max_x = ((i128::from(start.x.max(end.x)) + padding).div_euclid(size))
+            .clamp(-2_000, 1_999) as i64;
+        let min_z = ((i128::from(start.z.min(end.z)) - padding).div_euclid(size))
+            .clamp(-2_000, 1_999) as i64;
+        let max_z = ((i128::from(start.z.max(end.z)) + padding).div_euclid(size))
+            .clamp(-2_000, 1_999) as i64;
         if min_x > max_x || min_z > max_z {
             continue;
         }
