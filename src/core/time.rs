@@ -38,7 +38,8 @@ fn handle_game_time_controls(
     mut virtual_time: ResMut<Time<Virtual>>,
 ) {
     if keys.just_pressed(KeyCode::Space) {
-        running.set_running(!running.is_running());
+        let should_run = !running.is_running();
+        running.set_running(should_run);
     }
     if keys.just_pressed(KeyCode::BracketLeft) {
         speed.multiplier = speed.multiplier.saturating_sub(1).max(1);

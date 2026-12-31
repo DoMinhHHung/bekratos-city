@@ -46,7 +46,10 @@ pub(super) struct CellVisualPlugin;
 impl Plugin for CellVisualPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CellVisualIndex>()
-            .add_systems(Startup, (create_cell_visual_assets, rebuild_cell_visuals).chain())
+            .add_systems(
+                Startup,
+                (create_cell_visual_assets, rebuild_cell_visuals).chain(),
+            )
             .add_systems(Update, sync_changed_cells);
     }
 }
@@ -104,7 +107,13 @@ fn rebuild_cell_visuals(
     }
     index.entities.clear();
     for (&cell, &zone) in zones.zones() {
-        let entities = spawn_cell_visuals(&mut commands, cell, zone, buildings.building(cell), &assets);
+        let entities = spawn_cell_visuals(
+            &mut commands,
+            cell,
+            zone,
+            buildings.building(cell),
+            &assets,
+        );
         index.entities.insert(cell, entities);
     }
 }
@@ -200,7 +209,9 @@ mod tests {
     fn test_app() -> App {
         let mut app = App::new();
         app.add_plugins(SimulationPlugin);
-        app.insert_resource(parse_catalog(include_str!("../../assets/buildings/catalog.ron")).unwrap());
+        app.insert_resource(
+            parse_catalog(include_str!("../../assets/buildings/catalog.ron")).unwrap(),
+        );
         app.insert_resource(Assets::<Mesh>::default());
         app.insert_resource(Assets::<StandardMaterial>::default());
         app.init_resource::<CellVisualIndex>();
@@ -251,7 +262,8 @@ mod tests {
         zone_one_cell(&mut rebuilt);
         let entities = {
             let world = rebuilt.world_mut();
-            let mut query = world.query_filtered::<Entity, Or<(With<ZoneCellVisual>, With<BuildingCellVisual>)>>();
+            let mut query = world
+                .query_filtered::<Entity, Or<(With<ZoneCellVisual>, With<BuildingCellVisual>)>>();
             query.iter(world).collect::<Vec<_>>()
         };
         for entity in entities {

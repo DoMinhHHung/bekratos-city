@@ -94,6 +94,12 @@ impl RoadToolState {
         Some(RoadCommandId::new(value))
     }
 
+    fn allocate_zone_command_id(&mut self) -> Option<ZoneCommandId> {
+        let value = self.next_command_id;
+        self.next_command_id = value.checked_add(1)?;
+        Some(ZoneCommandId::new(value))
+    }
+
     pub(super) fn hud_text(&self) -> String {
         let cursor = self.cursor.map_or_else(
             || "Cursor: outside window / unavailable".to_owned(),
@@ -118,11 +124,17 @@ impl RoadToolState {
             (None, _) => "Last zone command: none".to_owned(),
             (Some(id), None) => format!("Zone command #{}: pending", id.get()),
             (Some(id), Some(Ok(()))) => format!("Zone command #{}: accepted", id.get()),
-            (Some(id), Some(Err(error))) => format!("Zone command #{} rejected: {error:?}", id.get()),
+            (Some(id), Some(Err(error))) => {
+                format!("Zone command #{} rejected: {error:?}", id.get())
+            }
         };
         format!(
             "Tool: {} | Density: {:?}\n{}\n{}\n{}",
-            self.mode.label(), self.zone_density, cursor, command, zone_command
+            self.mode.label(),
+            self.zone_density,
+            cursor,
+            command,
+            zone_command
         )
     }
 }
@@ -320,19 +332,35 @@ fn handle_zone_mouse_actions(
     }
     if buttons.just_released(MouseButton::Left) {
         if let Some(from) = state.zone_drag_start.take()
-            && let Some(id) = state.allocate_command_id()
+            && let Some(id) = state.allocate_zone_command_id()
         {
             let command = match state.mode {
                 RoadToolMode::ZoneResidential => Some(ZoneCommand::SetZone {
-                    id, from, to: cursor, category: ZoneCategory::Residential, density: state.zone_density,
+                    id,
+                    from,
+                    to: cursor,
+                    category: ZoneCategory::Residential,
+                    density: state.zone_density,
                 }),
                 RoadToolMode::ZoneCommercial => Some(ZoneCommand::SetZone {
-                    id, from, to: cursor, category: ZoneCategory::Commercial, density: state.zone_density,
+                    id,
+                    from,
+                    to: cursor,
+                    category: ZoneCategory::Commercial,
+                    density: state.zone_density,
                 }),
                 RoadToolMode::ZoneIndustrial => Some(ZoneCommand::SetZone {
-                    id, from, to: cursor, category: ZoneCategory::Industrial, density: state.zone_density,
+                    id,
+                    from,
+                    to: cursor,
+                    category: ZoneCategory::Industrial,
+                    density: state.zone_density,
                 }),
-                RoadToolMode::ZoneClear => Some(ZoneCommand::ClearZone { id, from, to: cursor }),
+                RoadToolMode::ZoneClear => Some(ZoneCommand::ClearZone {
+                    id,
+                    from,
+                    to: cursor,
+                }),
                 RoadToolMode::Build | RoadToolMode::Remove => None,
             };
             if let Some(command) = command {
@@ -442,7 +470,14 @@ fn draw_zone_preview(gizmos: &mut Gizmos, preview: &ZonePreviewCache) {
         let min_z = preview.from.z as f32 * CELL_SIZE_MM as f32 / 1_000.0;
         let max_x = (preview.to.x + 1) as f32 * CELL_SIZE_MM as f32 / 1_000.0;
         let max_z = (preview.to.z + 1) as f32 * CELL_SIZE_MM as f32 / 1_000.0;
-        draw_rectangle_outline(gizmos, min_x, min_z, max_x, max_z, Color::srgb(0.95, 0.12, 0.1));
+        draw_rectangle_outline(
+            gizmos,
+            min_x,
+            min_z,
+            max_x,
+            max_z,
+            Color::srgb(0.95, 0.12, 0.1),
+        );
         return;
     };
 
@@ -488,7 +523,9 @@ fn read_zone_command_results(
 ) {
     for result in results.read() {
         if state.latest_zone_command_id == Some(result.command_id) {
-            state.latest_zone_result = Some(result.result.as_ref().map(|_| ()).map_err(|error| *error));
+            state.latest_zone_result = Some(
+                result.result.as_ref().map(|_| ()).map_err(|error| *error),
+            );
         }
     }
 }
@@ -931,13 +968,20 @@ mod tests {
             state.zone_density = ZoneDensity::High;
             state.cursor = Some(WorldPos::new(-1, 0, 8_001));
         }
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
         app.world_mut().run_schedule(Update);
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
         assert!(app.world().resource::<SeenZoneCommands>().0.is_empty());
 
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
-        app.world_mut().resource_mut::<RoadToolState>().cursor = Some(WorldPos::new(16_001, 0, 24_001));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        app.world_mut().resource_mut::<RoadToolState>().cursor =
+            Some(WorldPos::new(16_001, 0, 24_001));
         app.world_mut().run_schedule(Update);
 
         let commands = &app.world().resource::<SeenZoneCommands>().0;
@@ -973,7 +1017,9 @@ mod tests {
         app.world_mut().run_schedule(Update);
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
         app.world_mut().run_schedule(Update);
 
         assert!(app.world().resource::<RoadToolState>().zone_drag_start.is_none());
