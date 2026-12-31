@@ -684,9 +684,7 @@ pub(crate) fn road_adjacency(roads: &RoadNetwork) -> RoadAdjacency {
             .node(segment.end_node())
             .expect("segment end node exists")
             .position();
-        let dx = (i128::from(end.x) - i128::from(start.x)) as u64;
-        let dz = (i128::from(end.z) - i128::from(start.z)) as u64;
-        let length = integer_sqrt(dx * dx + dz * dz);
+        let length = road_segment_length(start, end);
         adjacency
             .entry(segment.start_node())
             .or_default()
