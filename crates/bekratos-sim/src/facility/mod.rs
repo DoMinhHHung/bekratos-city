@@ -680,6 +680,56 @@ pub fn road_distance(roads: &RoadNetwork, first: RoadAccess, second: RoadAccess)
 mod tests {
     use super::*;
 
+    fn test_road_chain() -> (RoadNetwork, RoadAdjacency) {
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        for index in 0..4_u64 {
+            let start = index as i64 * 10_000;
+            let end = start + 10_000;
+            app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
+                id: crate::road::RoadCommandId::new(index + 1),
+                start: crate::road::WorldPos::new(start, 0, 0),
+                end: crate::road::WorldPos::new(end, 0, 0),
+                road_type: crate::road::RoadTypeId::new(1),
+            });
+        }
+        app.world_mut().run_schedule(FixedUpdate);
+        let roads = app.world().resource::<RoadNetwork>().clone();
+        let adjacency = road_adjacency(&roads);
+        (roads, adjacency)
+    }
+
+    #[test]
+    fn bounded_dijkstra_stops_expanding_at_the_inclusive_limit() {
+        let (roads, adjacency) = test_road_chain();
+        let nodes = roads.nodes().map(|node| node.id()).collect::<Vec<_>>();
+        let distances = shortest_node_distances_from_adjacency(&adjacency, nodes[0], 20_000);
+        assert_eq!(distances.get(&nodes[0]), Some(&0));
+        assert_eq!(distances.get(&nodes[1]), Some(&10_000));
+        assert_eq!(distances.get(&nodes[2]), Some(&20_000));
+        assert!(!distances.contains_key(&nodes[3]));
+        assert!(!distances.contains_key(&nodes[4]));
+    }
+
+    #[test]
+    fn same_segment_service_distance_includes_exact_range_boundary() {
+        let (roads, adjacency) = test_road_chain();
+        let segment = roads.segments().next().unwrap();
+        let source = RoadAccess {
+            segment_id: segment.id(),
+            start_node: segment.start_node(),
+            end_node: segment.end_node(),
+            length_mm: 10_000,
+            offset_mm: 0,
+        };
+        let at_boundary = RoadAccess {
+            offset_mm: 10_000,
+            ..source
+        };
+        let map = road_distances_from_access_with_adjacency(&adjacency, source, 10_000);
+        assert_eq!(map.distance_to(at_boundary), Some(10_000));
+    }
+
     #[test]
     fn integer_square_root_is_exact_at_square_boundaries() {
         for value in [
