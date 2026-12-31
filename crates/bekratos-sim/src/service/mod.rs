@@ -19,6 +19,12 @@ use crate::{
     zoning::{CELL_SIZE_MM, CellChanged, CellId},
 };
 
+type ServiceOutputMaps<'a> = (
+    &'a mut BTreeMap<CellId, UtilityAllocation>,
+    &'a mut BTreeMap<CellId, ServiceCoverage>,
+    &'a mut BTreeMap<CellId, BTreeMap<FacilityKind, CellId>>,
+);
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct UtilityAllocation {
     pub electricity: u64,
@@ -471,11 +477,7 @@ fn recompute_component(
         &BTreeMap<NodeId, BTreeSet<CellId>>,
         &BTreeMap<CellId, RoadAccess>,
     ),
-    (utilities, coverage, provider_by_service): (
-        &mut BTreeMap<CellId, UtilityAllocation>,
-        &mut BTreeMap<CellId, ServiceCoverage>,
-        &mut BTreeMap<CellId, BTreeMap<FacilityKind, CellId>>,
-    ),
+    (utilities, coverage, provider_by_service): ServiceOutputMaps<'_>,
     (provider_distance_cache, adjacency): (
         &mut BTreeMap<CellId, (RoadAccess, u64, RoadDistanceMap)>,
         &RoadAdjacency,
