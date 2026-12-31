@@ -774,8 +774,21 @@ mod tests {
 
     #[test]
     fn detaching_a_cell_clears_its_cached_provider_assignment() {
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(1),
+            start: WorldPos::new(0, 0, 0),
+            end: WorldPos::new(80_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        let roads = app.world().resource::<RoadNetwork>();
+        let component = roads.segments().next().unwrap().start_node();
+
         let cell = CellId::new(4, 7);
-        let component = NodeId::new(12);
         let provider = CellId::new(3, 7);
         let mut state = ServiceState::default();
         state.cell_components.insert(cell, component);
@@ -791,7 +804,7 @@ mod tests {
 
         attach_cell(
             cell,
-            &RoadNetwork::default(),
+            roads,
             &BuildingState::default(),
             &FacilityState::default(),
             &RoadAccessIndex::default(),
