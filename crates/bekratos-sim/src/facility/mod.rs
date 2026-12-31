@@ -345,6 +345,205 @@ fn apply_facility_commands(
     }
 }
 
+
+/// Road attachment for a cell or facility, measured from the segment's stored start node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoadAccess {
+    pub segment_id: crate::road::SegmentId,
+    pub start_node: crate::road::NodeId,
+    pub end_node: crate::road::NodeId,
+    pub length_mm: u64,
+    pub offset_mm: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DistanceFraction {
+    numerator: u128,
+    denominator: u128,
+}
+
+impl DistanceFraction {
+    fn cmp_exact(self, other: Self) -> std::cmp::Ordering {
+        let left_whole = self.numerator / self.denominator;
+        let right_whole = other.numerator / other.denominator;
+        left_whole.cmp(&right_whole).then_with(|| {
+            let left_remainder = self.numerator % self.denominator;
+            let right_remainder = other.numerator % other.denominator;
+            (left_remainder * other.denominator)
+                .cmp(&(right_remainder * self.denominator))
+        })
+    }
+}
+
+fn integer_sqrt(value: u64) -> u64 {
+    if value < 2 {
+        return value;
+    }
+    let mut low = 1_u64;
+    let mut high = value.min(u32::MAX as u64 + 1);
+    while low + 1 < high {
+        let middle = low + (high - low) / 2;
+        if middle <= value / middle {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
+fn segment_distance_fraction(
+    point: crate::road::WorldPos,
+    start: crate::road::WorldPos,
+    end: crate::road::WorldPos,
+) -> Option<(DistanceFraction, u64, u64)> {
+    let dx = i128::from(end.x) - i128::from(start.x);
+    let dz = i128::from(end.z) - i128::from(start.z);
+    let px = i128::from(point.x) - i128::from(start.x);
+    let pz = i128::from(point.z) - i128::from(start.z);
+    let length_squared = dx * dx + dz * dz;
+    if length_squared == 0 {
+        return None;
+    }
+    let length_squared_u64 = u64::try_from(length_squared).ok()?;
+    let length = integer_sqrt(length_squared_u64);
+    let dot = px * dx + pz * dz;
+    let (distance, offset) = if dot <= 0 {
+        let distance = px * px + pz * pz;
+        (DistanceFraction { numerator: distance as u128, denominator: 1 }, 0)
+    } else if dot >= length_squared {
+        let ex = i128::from(point.x) - i128::from(end.x);
+        let ez = i128::from(point.z) - i128::from(end.z);
+        let distance = ex * ex + ez * ez;
+        (DistanceFraction { numerator: distance as u128, denominator: 1 }, length)
+    } else {
+        let cross = dx * pz - dz * px;
+        let numerator = (cross * cross) as u128;
+        let offset = (dot / i128::from(length)).clamp(0, i128::from(length)) as u64;
+        (
+            DistanceFraction { numerator, denominator: length_squared as u128 },
+            offset,
+        )
+    };
+    Some((distance, offset, length))
+}
+
+/// Finds the nearest finite road segment within an inclusive radius. Exact rational distance
+/// comparison is used for interior projections; ties are resolved by SegmentId.
+pub fn road_access(
+    cell: CellId,
+    roads: &RoadNetwork,
+) -> Option<RoadAccess> {
+    const ACCESS_RADIUS_MM: u64 = 24_000;
+    let point = crate::road::WorldPos::new(
+        cell.x.checked_mul(crate::zoning::CELL_SIZE_MM)?.checked_add(crate::zoning::CELL_SIZE_MM / 2)?,
+        0,
+        cell.z.checked_mul(crate::zoning::CELL_SIZE_MM)?.checked_add(crate::zoning::CELL_SIZE_MM / 2)?,
+    );
+    let radius_squared = u128::from(ACCESS_RADIUS_MM) * u128::from(ACCESS_RADIUS_MM);
+    let mut nearest: Option<(DistanceFraction, RoadAccess)> = None;
+    for segment in roads.segments() {
+        let start = roads.node(segment.start_node())?.position();
+        let end = roads.node(segment.end_node())?.position();
+        let Some((distance, offset_mm, length_mm)) = segment_distance_fraction(point, start, end) else {
+            continue;
+        };
+        if distance.numerator > radius_squared * distance.denominator {
+            continue;
+        }
+        let access = RoadAccess {
+            segment_id: segment.id(),
+            start_node: segment.start_node(),
+            end_node: segment.end_node(),
+            length_mm,
+            offset_mm,
+        };
+        let replace = nearest.as_ref().is_none_or(|(best_distance, best_access)| {
+            distance.cmp_exact(*best_distance).then_with(|| access.segment_id.cmp(&best_access.segment_id))
+                == std::cmp::Ordering::Less
+        });
+        if replace {
+            nearest = Some((distance, access));
+        }
+    }
+    nearest.map(|(_, access)| access)
+}
+
+fn road_adjacency(
+    roads: &RoadNetwork,
+) -> BTreeMap<crate::road::NodeId, Vec<(crate::road::NodeId, u64)>> {
+    let mut adjacency = roads
+        .nodes()
+        .map(|node| (node.id(), Vec::new()))
+        .collect::<BTreeMap<_, _>>();
+    for segment in roads.segments() {
+        let start = roads.node(segment.start_node()).expect("segment start node exists").position();
+        let end = roads.node(segment.end_node()).expect("segment end node exists").position();
+        let dx = (i128::from(end.x) - i128::from(start.x)) as u64;
+        let dz = (i128::from(end.z) - i128::from(start.z)) as u64;
+        let length = integer_sqrt(dx * dx + dz * dz);
+        adjacency.entry(segment.start_node()).or_default().push((segment.end_node(), length));
+        adjacency.entry(segment.end_node()).or_default().push((segment.start_node(), length));
+    }
+    for edges in adjacency.values_mut() {
+        edges.sort_unstable_by_key(|(node, _)| *node);
+    }
+    adjacency
+}
+
+/// Deterministic Dijkstra. The ordered frontier is keyed by (distance, NodeId).
+pub fn shortest_node_distances(
+    roads: &RoadNetwork,
+    source: crate::road::NodeId,
+) -> BTreeMap<crate::road::NodeId, u64> {
+    let adjacency = road_adjacency(roads);
+    let mut distances = BTreeMap::from([(source, 0_u64)]);
+    let mut frontier = BTreeSet::from([(0_u64, source)]);
+    while let Some((distance, node)) = frontier.pop_first() {
+        if distances.get(&node).copied() != Some(distance) {
+            continue;
+        }
+        for &(next, weight) in adjacency.get(&node).into_iter().flatten() {
+            let candidate = distance.saturating_add(weight);
+            if distances.get(&next).is_none_or(|known| candidate < *known) {
+                if let Some(previous) = distances.insert(next, candidate) {
+                    frontier.remove(&(previous, next));
+                }
+                frontier.insert((candidate, next));
+            }
+        }
+    }
+    distances
+}
+
+/// Shortest route distance between two road attachments, including same-segment travel.
+pub fn road_distance(
+    roads: &RoadNetwork,
+    first: RoadAccess,
+    second: RoadAccess,
+) -> Option<u64> {
+    if first.segment_id == second.segment_id {
+        return Some(first.offset_mm.abs_diff(second.offset_mm));
+    }
+    let mut best = None;
+    for (source, source_offset) in [
+        (first.start_node, first.offset_mm),
+        (first.end_node, first.length_mm.saturating_sub(first.offset_mm)),
+    ] {
+        let distances = shortest_node_distances(roads, source);
+        for (target, target_offset) in [
+            (second.start_node, second.offset_mm),
+            (second.end_node, second.length_mm.saturating_sub(second.offset_mm)),
+        ] {
+            if let Some(path) = distances.get(&target) {
+                let total = source_offset.saturating_add(*path).saturating_add(target_offset);
+                best = Some(best.map_or(total, |current: u64| current.min(total)));
+            }
+        }
+    }
+    best
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
