@@ -756,10 +756,21 @@ mod tests {
             });
         }
 
-        for _ in 0..8 {
+        for _ in 0..55 {
             app.world_mut().run_schedule(bevy_app::FixedUpdate);
         }
 
+        assert!(
+            app.world()
+                .resource::<crate::building::BuildingState>()
+                .buildings()
+                .values()
+                .all(|building| matches!(
+                    building.stage(),
+                    crate::building::BuildingStage::Occupied
+                )),
+            "provider tie-break must be evaluated for occupied buildings"
+        );
         let state = app.world().resource::<ServiceState>();
         assert_eq!(
             state
@@ -950,10 +961,21 @@ mod tests {
             definition_id: "police_station".to_owned(),
         });
 
-        for _ in 0..8 {
+        for _ in 0..55 {
             app.world_mut().run_schedule(bevy_app::FixedUpdate);
         }
 
+        assert!(
+            app.world()
+                .resource::<crate::building::BuildingState>()
+                .buildings()
+                .values()
+                .all(|building| matches!(
+                    building.stage(),
+                    crate::building::BuildingStage::Occupied
+                )),
+            "service range must be evaluated for occupied buildings"
+        );
         let services = app.world().resource::<ServiceState>();
         assert_eq!(
             services.service_coverage(CellId::new(3, 1)),
