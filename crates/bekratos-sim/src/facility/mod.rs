@@ -491,7 +491,39 @@ fn segment_distance_fraction(
 
 /// Finds the nearest finite road segment within an inclusive radius. Exact rational distance
 /// comparison is used for interior projections; ties are resolved by SegmentId.
-pub fn road_access(cell: CellId, roads: &RoadNetwork) -> Option<RoadAccess> {
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RoadAccessIndex {
+    by_cell_x: BTreeMap<i64, Vec<SegmentId>>,
+}
+
+/// Builds a one-dimensional segment index expanded by the 24 m access radius.
+/// The per-cell query then inspects only segments whose expanded X bounds reach that cell.
+pub(crate) fn build_road_access_index(roads: &RoadNetwork) -> RoadAccessIndex {
+    const ACCESS_RADIUS_MM: i128 = 24_000;
+    let cell_size = i128::from(crate::zoning::CELL_SIZE_MM);
+    let half_cell = cell_size / 2;
+    let mut index = RoadAccessIndex::default();
+    for segment in roads.segments() {
+        let start = roads.node(segment.start_node()).expect("segment start node exists").position();
+        let end = roads.node(segment.end_node()).expect("segment end node exists").position();
+        let min_x = ((i128::from(start.x.min(end.x)) - ACCESS_RADIUS_MM - half_cell)
+            .div_euclid(cell_size))
+        .clamp(-2_000, 1_999) as i64;
+        let max_x = ((i128::from(start.x.max(end.x)) + ACCESS_RADIUS_MM - half_cell)
+            .div_euclid(cell_size))
+        .clamp(-2_000, 1_999) as i64;
+        for cell_x in min_x..=max_x {
+            index.by_cell_x.entry(cell_x).or_default().push(segment.id());
+        }
+    }
+    index
+}
+
+fn road_access_from_segments(
+    cell: CellId,
+    roads: &RoadNetwork,
+    segment_ids: impl Iterator<Item = SegmentId>,
+) -> Option<RoadAccess> {
     const ACCESS_RADIUS_MM: u64 = 24_000;
     let point = crate::road::WorldPos::new(
         cell.x
@@ -504,9 +536,17 @@ pub fn road_access(cell: CellId, roads: &RoadNetwork) -> Option<RoadAccess> {
     );
     let radius_squared = u128::from(ACCESS_RADIUS_MM) * u128::from(ACCESS_RADIUS_MM);
     let mut nearest: Option<(DistanceFraction, RoadAccess)> = None;
-    for segment in roads.segments() {
+    for segment_id in segment_ids {
+        let segment = roads.segment(segment_id)?;
         let start = roads.node(segment.start_node())?.position();
         let end = roads.node(segment.end_node())?.position();
+        if i128::from(point.z)
+            < i128::from(start.z.min(end.z)) - i128::from(ACCESS_RADIUS_MM)
+            || i128::from(point.z)
+                > i128::from(start.z.max(end.z)) + i128::from(ACCESS_RADIUS_MM)
+        {
+            continue;
+        }
         let Some((distance, offset_mm, length_mm)) = segment_distance_fraction(point, start, end)
         else {
             continue;
@@ -532,6 +572,27 @@ pub fn road_access(cell: CellId, roads: &RoadNetwork) -> Option<RoadAccess> {
         }
     }
     nearest.map(|(_, access)| access)
+}
+
+pub fn road_access(cell: CellId, roads: &RoadNetwork) -> Option<RoadAccess> {
+    road_access_from_segments(cell, roads, roads.segments().map(|segment| segment.id()))
+}
+
+pub(crate) fn road_access_with_index(
+    cell: CellId,
+    roads: &RoadNetwork,
+    index: &RoadAccessIndex,
+) -> Option<RoadAccess> {
+    road_access_from_segments(
+        cell,
+        roads,
+        index
+            .by_cell_x
+            .get(&cell.x)
+            .into_iter()
+            .flatten()
+            .copied(),
+    )
 }
 
 pub(crate) type RoadAdjacency =
