@@ -703,9 +703,11 @@ pub(crate) fn road_adjacency(roads: &RoadNetwork) -> RoadAdjacency {
 }
 
 fn road_segment_length(start: WorldPos, end: WorldPos) -> u64 {
-    let dx = (i128::from(end.x) - i128::from(start.x)) as u64;
-    let dz = (i128::from(end.z) - i128::from(start.z)) as u64;
-    integer_sqrt(dx * dx + dz * dz)
+    let dx = i128::from(end.x) - i128::from(start.x);
+    let dz = i128::from(end.z) - i128::from(start.z);
+    let squared_length = u64::try_from(dx * dx + dz * dz)
+        .expect("road segment squared length fits u64");
+    integer_sqrt(squared_length)
 }
 
 /// Updates only the edges belonging to changed SegmentIds. Unchanged road adjacency is retained.
@@ -938,6 +940,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn reverse_direction_segments_keep_exact_floyd_warshall_distances() {
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
+            id: crate::road::RoadCommandId::new(1),
+            start: crate::road::WorldPos::new(80_000, 0, 0),
+            end: crate::road::WorldPos::new(0, 0, 0),
+            road_type: crate::road::RoadTypeId::new(1),
+        });
+        app.world_mut().run_schedule(FixedUpdate);
+        let roads = app.world().resource::<RoadNetwork>();
+        assert_eq!(roads.segments().next().map(|segment| road_segment_length(
+            roads.node(segment.start_node()).unwrap().position(),
+            roads.node(segment.end_node()).unwrap().position(),
+        )), Some(80_000));
+        assert_dijkstra_matches_floyd_warshall(roads);
     }
 
     #[test]
