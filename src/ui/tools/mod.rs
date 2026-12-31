@@ -448,6 +448,130 @@ fn handle_zone_mouse_actions(
     }
 }
 
+fn next_facility_definition_id(
+    catalog: &FacilityCatalog,
+    current: Option<&str>,
+) -> Option<String> {
+    let ids = catalog.facilities().keys().collect::<Vec<_>>();
+    if ids.is_empty() {
+        return None;
+    }
+    let next = current
+        .and_then(|current| ids.iter().position(|id| id.as_str() == current))
+        .map_or(0, |index| (index + 1) % ids.len());
+    Some(ids[next].clone())
+}
+
+fn facility_cell_is_valid(
+    mode: RoadToolMode,
+    cell: CellId,
+    definition_id: Option<&str>,
+    catalog: Option<&FacilityCatalog>,
+    roads: &RoadNetwork,
+    zones: &ZoningState,
+    buildings: &BuildingState,
+    facilities: &FacilityState,
+) -> bool {
+    match mode {
+        RoadToolMode::FacilityPlace => {
+            cell.is_within_world_bounds()
+                && definition_id.is_some_and(|id| {
+                    catalog.is_some_and(|catalog| catalog.definition(id).is_some())
+                })
+                && can_zone(cell, roads)
+                && zones.zone(cell).is_none()
+                && buildings.building(cell).is_none()
+                && !facilities.contains(cell)
+        }
+        RoadToolMode::FacilityRemove => facilities.contains(cell),
+        RoadToolMode::Build
+        | RoadToolMode::Remove
+        | RoadToolMode::ZoneResidential
+        | RoadToolMode::ZoneCommercial
+        | RoadToolMode::ZoneIndustrial
+        | RoadToolMode::ZoneClear => false,
+    }
+}
+
+fn handle_facility_mouse_actions(
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut state: ResMut<RoadToolState>,
+    mut commands: MessageWriter<FacilityCommand>,
+    hovered_ui: Query<&Hovered, With<Node>>,
+) {
+    if !matches!(
+        state.mode,
+        RoadToolMode::FacilityPlace | RoadToolMode::FacilityRemove
+    ) {
+        return;
+    }
+    if buttons.just_pressed(MouseButton::Right) {
+        cancel_in_progress_action(&mut state);
+        return;
+    }
+    if is_pointer_over_ui(&hovered_ui) || !buttons.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let Some(cursor) = state.cursor else {
+        return;
+    };
+    let cell = CellId::from_world_position(cursor);
+    let Some(id) = state.allocate_facility_command_id() else {
+        return;
+    };
+    let command = match state.mode {
+        RoadToolMode::FacilityPlace => {
+            let Some(definition_id) = state.selected_facility_id.clone() else {
+                return;
+            };
+            FacilityCommand::Place {
+                id,
+                cell,
+                definition_id,
+            }
+        }
+        RoadToolMode::FacilityRemove => FacilityCommand::Remove { id, cell },
+        RoadToolMode::Build
+        | RoadToolMode::Remove
+        | RoadToolMode::ZoneResidential
+        | RoadToolMode::ZoneCommercial
+        | RoadToolMode::ZoneIndustrial
+        | RoadToolMode::ZoneClear => return,
+    };
+    commands.write(command);
+    state.latest_facility_command_id = Some(id);
+    state.latest_facility_result = None;
+    state.facility_preview = None;
+}
+
+fn facility_error_name(error: FacilityCommandError) -> &'static str {
+    match error {
+        FacilityCommandError::UnknownDefinition => "UnknownDefinition",
+        FacilityCommandError::OutsideWorld => "OutsideWorld",
+        FacilityCommandError::NotZoneable => "NotZoneable",
+        FacilityCommandError::CellIsZoned => "CellIsZoned",
+        FacilityCommandError::Occupied => "Occupied",
+        FacilityCommandError::MissingFacility => "MissingFacility",
+    }
+}
+
+fn read_facility_command_results(
+    mut results: MessageReader<FacilityCommandResult>,
+    mut state: ResMut<RoadToolState>,
+) {
+    for result in results.read() {
+        if state.latest_facility_command_id == Some(result.command_id) {
+            state.latest_facility_result = Some(
+                result
+                    .result
+                    .as_ref()
+                    .map(|_| ())
+                    .map_err(|error| *error),
+            );
+        }
+    }
+}
+
 fn is_pointer_over_ui(hovered_ui: &Query<&Hovered, With<Node>>) -> bool {
     hovered_ui.iter().any(|hovered| hovered.get())
 }
@@ -462,9 +586,70 @@ fn cancel_in_progress_action(state: &mut RoadToolState) {
 
 fn update_build_preview(
     network: Res<RoadNetwork>,
+    catalog: Option<Res<FacilityCatalog>>,
+    zones: Res<ZoningState>,
+    buildings: Res<BuildingState>,
+    facilities: Res<FacilityState>,
     mut state: ResMut<RoadToolState>,
     mut gizmos: Gizmos,
 ) {
+    if matches!(
+        state.mode,
+        RoadToolMode::FacilityPlace | RoadToolMode::FacilityRemove
+    ) {
+        state.preview = None;
+        state.zone_preview = None;
+        let Some(cursor) = state.cursor else {
+            state.facility_preview = None;
+            return;
+        };
+        let cell = CellId::from_world_position(cursor);
+        let definition_id = state.selected_facility_id.clone();
+        let cache_matches = state.facility_preview.as_ref().is_some_and(|preview| {
+            preview.mode == state.mode
+                && preview.cell == cell
+                && preview.revision == network.revision()
+                && preview.definition_id == definition_id
+                && !zones.is_changed()
+                && !buildings.is_changed()
+                && !facilities.is_changed()
+                && catalog.as_ref().is_none_or(|value| !value.is_changed())
+        });
+        if !cache_matches {
+            let valid = facility_cell_is_valid(
+                state.mode,
+                cell,
+                definition_id.as_deref(),
+                catalog.as_deref(),
+                &network,
+                &zones,
+                &buildings,
+                &facilities,
+            );
+            state.facility_preview = Some(FacilityPreviewCache {
+                mode: state.mode,
+                cell,
+                revision: network.revision(),
+                definition_id,
+                valid,
+            });
+        }
+        if let Some(preview) = state.facility_preview.as_ref() {
+            let min_x = preview.cell.x as f32 * CELL_SIZE_MM as f32 / 1_000.0;
+            let min_z = preview.cell.z as f32 * CELL_SIZE_MM as f32 / 1_000.0;
+            let max_x = min_x + CELL_SIZE_MM as f32 / 1_000.0;
+            let max_z = min_z + CELL_SIZE_MM as f32 / 1_000.0;
+            let color = if preview.valid {
+                Color::srgb(0.15, 0.9, 0.3)
+            } else {
+                Color::srgb(0.95, 0.15, 0.1)
+            };
+            draw_rectangle_outline(&mut gizmos, min_x, min_z, max_x, max_z, color);
+        }
+        return;
+    }
+    state.facility_preview = None;
+
     if let Some(from) = state.zone_drag_start
         && let Some(cursor) = state.cursor
         && matches!(
