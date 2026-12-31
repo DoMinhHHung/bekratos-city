@@ -15,7 +15,7 @@ use crate::{
     },
     road::{NodeId, RoadNetwork, SegmentId},
     schedule::SimulationSet,
-    zoning::{CellChanged, CellId},
+    zoning::{CELL_SIZE_MM, CellChanged, CellId},
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -43,7 +43,7 @@ pub struct ServiceState {
     cell_components: BTreeMap<CellId, NodeId>,
     cell_access: BTreeMap<CellId, RoadAccess>,
     component_cells: BTreeMap<NodeId, BTreeSet<CellId>>,
-    segment_snapshot: BTreeMap<SegmentId, (NodeId, NodeId)>,
+    segment_snapshot: BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
     last_road_revision: Option<u64>,
     road_adjacency: Option<(u64, RoadAdjacency)>,
     provider_distance_cache: BTreeMap<CellId, (RoadAccess, u64, RoadDistanceMap)>,
@@ -120,11 +120,62 @@ fn node_components(roads: &RoadNetwork) -> BTreeMap<NodeId, NodeId> {
     components
 }
 
-fn current_segment_snapshot(roads: &RoadNetwork) -> BTreeMap<SegmentId, (NodeId, NodeId)> {
+fn current_segment_snapshot(
+    roads: &RoadNetwork,
+) -> BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)> {
     roads
         .segments()
-        .map(|segment| (segment.id(), (segment.start_node(), segment.end_node())))
+        .map(|segment| {
+            let start = roads
+                .node(segment.start_node())
+                .expect("segment start node exists")
+                .position();
+            let end = roads
+                .node(segment.end_node())
+                .expect("segment end node exists")
+                .position();
+            (
+                segment.id(),
+                (segment.start_node(), segment.end_node(), start, end),
+            )
+        })
         .collect()
+}
+
+fn collect_cells_near_segment(
+    cells: &BTreeSet<CellId>,
+    start: crate::road::WorldPos,
+    end: crate::road::WorldPos,
+    affected: &mut BTreeSet<CellId>,
+) {
+    const ACCESS_RADIUS_MM: i128 = 24_000;
+    let cell_size = i128::from(CELL_SIZE_MM);
+    let half_cell = cell_size / 2;
+    let to_cell = |coordinate: i64| {
+        ((i128::from(coordinate) - ACCESS_RADIUS_MM - half_cell)
+            .div_euclid(cell_size))
+        .clamp(-2_000, 1_999) as i64
+    };
+    let to_cell_max = |coordinate: i64| {
+        ((i128::from(coordinate) + ACCESS_RADIUS_MM - half_cell)
+            .div_euclid(cell_size))
+        .clamp(-2_000, 1_999) as i64
+    };
+    let min_x = to_cell(start.x.min(end.x));
+    let max_x = to_cell_max(start.x.max(end.x));
+    let min_z = to_cell(start.z.min(end.z));
+    let max_z = to_cell_max(start.z.max(end.z));
+    if min_x > max_x || min_z > max_z {
+        return;
+    }
+
+    let lower = CellId::new(min_x, i64::MIN);
+    let upper = CellId::new(max_x, i64::MAX);
+    for cell in cells.range(lower..=upper) {
+        if (min_z..=max_z).contains(&cell.z) {
+            affected.insert(*cell);
+        }
+    }
 }
 
 fn attach_cell(
@@ -168,6 +219,7 @@ fn rebuild_topology_cache(
     roads: &RoadNetwork,
     buildings: &BuildingState,
     facilities: &FacilityState,
+    changed_cells: &BTreeSet<CellId>,
     state: &mut ServiceState,
 ) -> BTreeSet<NodeId> {
     let previous_snapshot = std::mem::take(&mut state.segment_snapshot);
@@ -181,38 +233,71 @@ fn rebuild_topology_cache(
         .filter(|id| previous_snapshot.get(id) != current_snapshot.get(id))
         .collect::<BTreeSet<_>>();
 
+    let new_components = node_components(roads);
     let mut old_affected = BTreeSet::new();
+    let mut new_affected = BTreeSet::new();
+    let mut affected_cells = BTreeSet::new();
+
     for id in &changed_segments {
-        if let Some((start, end)) = previous_snapshot.get(id) {
+        if let Some((start, end, old_start_pos, old_end_pos)) = previous_snapshot.get(id) {
             if let Some(component) = state.node_components.get(start) {
                 old_affected.insert(*component);
             }
             if let Some(component) = state.node_components.get(end) {
                 old_affected.insert(*component);
             }
+            collect_cells_near_segment(
+                &buildings
+                    .buildings()
+                    .keys()
+                    .chain(facilities.facilities().keys())
+                    .copied()
+                    .collect(),
+                *old_start_pos,
+                *old_end_pos,
+                &mut affected_cells,
+            );
         }
-    }
-
-    let new_components = node_components(roads);
-    let mut new_affected = BTreeSet::new();
-    for id in &changed_segments {
-        if let Some((start, end)) = current_snapshot.get(id) {
+        if let Some((start, end, new_start_pos, new_end_pos)) = current_snapshot.get(id) {
             if let Some(component) = new_components.get(start) {
                 new_affected.insert(*component);
             }
             if let Some(component) = new_components.get(end) {
                 new_affected.insert(*component);
             }
+            collect_cells_near_segment(
+                &buildings
+                    .buildings()
+                    .keys()
+                    .chain(facilities.facilities().keys())
+                    .copied()
+                    .collect(),
+                *new_start_pos,
+                *new_end_pos,
+                &mut affected_cells,
+            );
         }
     }
 
     let first_build = state.last_road_revision.is_none();
+    let all_cells = buildings
+        .buildings()
+        .keys()
+        .chain(facilities.facilities().keys())
+        .copied()
+        .collect::<BTreeSet<_>>();
     if first_build {
         new_affected.extend(new_components.values().copied());
-        old_affected.extend(state.component_cells.keys().copied());
+        affected_cells.extend(all_cells.iter().copied());
     }
-    for &old_component in &old_affected {
-        if let Some(cells) = state.component_cells.get(&old_component) {
+    affected_cells.extend(changed_cells.iter().copied().filter(|cell| all_cells.contains(cell)));
+
+    let previous_cell_components = std::mem::take(&mut state.cell_components);
+    let previous_cell_access = std::mem::take(&mut state.cell_access);
+    let previous_component_cells = std::mem::take(&mut state.component_cells);
+
+    for old_component in &old_affected {
+        if let Some(cells) = previous_component_cells.get(old_component) {
             for cell in cells {
                 state.utilities.remove(cell);
                 state.coverage.remove(cell);
@@ -220,50 +305,36 @@ fn rebuild_topology_cache(
         }
     }
 
-    // A pure removal leaves no changed segment in the new snapshot, so also follow the cells: every
-    // cell of an affected component, and every cell that changed component, must be recomputed.
-    let previous_cells = state.cell_components.clone();
-    let affected_cells = old_affected
-        .iter()
-        .filter_map(|component| state.component_cells.get(component))
-        .flatten()
-        .copied()
-        .collect::<BTreeSet<_>>();
-
     state.node_components = new_components;
-    state.cell_components.clear();
-    state.cell_access.clear();
-    state.component_cells.clear();
     state.segment_snapshot = current_snapshot;
-    let cells = buildings
-        .buildings()
-        .keys()
-        .chain(facilities.facilities().keys())
-        .copied()
-        .collect::<BTreeSet<_>>();
-    for cell in cells {
-        if let Some(access) = road_access(cell, roads)
-            && let Some(component) = state.node_components.get(&access.start_node).copied()
+    for cell in all_cells {
+        let old_component = previous_cell_components.get(&cell).copied();
+        let access = if affected_cells.contains(&cell) {
+            road_access(cell, roads)
+        } else {
+            previous_cell_access.get(&cell).copied()
+        };
+        let new_component = access.and_then(|value| state.node_components.get(&value.start_node).copied());
+
+        if let Some(old) = old_component
+            && (old_affected.contains(&old) || affected_cells.contains(&cell))
+        {
+            new_affected.insert(old);
+        }
+        if let Some(new) = new_component
+            && (old_component.is_some_and(|old| old_affected.contains(&old))
+                || affected_cells.contains(&cell)
+                || new_affected.contains(&new))
+        {
+            new_affected.insert(new);
+        }
+
+        if let Some(access) = access
+            && let Some(component) = new_component
         {
             state.cell_components.insert(cell, component);
             state.cell_access.insert(cell, access);
-            state
-                .component_cells
-                .entry(component)
-                .or_default()
-                .insert(cell);
-        }
-    }
-    let all_cells = previous_cells
-        .keys()
-        .chain(state.cell_components.keys())
-        .copied()
-        .collect::<BTreeSet<_>>();
-    for cell in all_cells {
-        let old = previous_cells.get(&cell);
-        let new = state.cell_components.get(&cell);
-        if old != new || affected_cells.contains(&cell) {
-            new_affected.extend(old.into_iter().chain(new).copied());
+            state.component_cells.entry(component).or_default().insert(cell);
         }
     }
     new_affected
@@ -277,20 +348,26 @@ fn recompute_services(
     catalog: Option<Res<FacilityCatalog>>,
     mut state: ResMut<ServiceState>,
 ) {
+    let changed_cells = changes
+        .read()
+        .map(|change| change.0)
+        .collect::<BTreeSet<_>>();
     let road_revision_changed = state.last_road_revision != Some(roads.revision());
     let mut dirty = if road_revision_changed {
         state.provider_distance_cache.clear();
         state.road_adjacency = Some((roads.revision(), road_adjacency(&roads)));
-        rebuild_topology_cache(&roads, &buildings, &facilities, &mut state)
+        rebuild_topology_cache(
+            &roads,
+            &buildings,
+            &facilities,
+            &changed_cells,
+            &mut state,
+        )
     } else {
         BTreeSet::new()
     };
 
     if !road_revision_changed {
-        let changed_cells = changes
-            .read()
-            .map(|change| change.0)
-            .collect::<BTreeSet<_>>();
         for cell in changed_cells {
             state.provider_distance_cache.remove(&cell);
             attach_cell(
@@ -302,8 +379,6 @@ fn recompute_services(
                 &mut dirty,
             );
         }
-    } else {
-        let _ = changes.read().count();
     }
     state.last_road_revision = Some(roads.revision());
 
