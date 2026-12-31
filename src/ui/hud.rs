@@ -3,6 +3,8 @@
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
+use crate::{core::time::GameSpeed, simulation::schedule::SimulationRunning};
+
 use super::tools::RoadToolState;
 
 #[derive(Component)]
@@ -17,9 +19,14 @@ impl Plugin for HudPlugin {
     }
 }
 
-fn spawn_road_hud(mut commands: Commands, state: Res<RoadToolState>) {
+fn spawn_road_hud(
+    mut commands: Commands,
+    state: Res<RoadToolState>,
+    running: Res<SimulationRunning>,
+    speed: Res<GameSpeed>,
+) {
     commands.spawn((
-        Text::new(state.hud_text()),
+        Text::new(hud_text(&state, &running, *speed)),
         TextFont {
             font_size: FontSize::Px(14.0),
             ..default()
@@ -38,11 +45,25 @@ fn spawn_road_hud(mut commands: Commands, state: Res<RoadToolState>) {
     ));
 }
 
-fn update_road_hud(state: Res<RoadToolState>, mut labels: Query<&mut Text, With<RoadHud>>) {
-    let content = state.hud_text();
+fn update_road_hud(
+    state: Res<RoadToolState>,
+    running: Res<SimulationRunning>,
+    speed: Res<GameSpeed>,
+    mut labels: Query<&mut Text, With<RoadHud>>,
+) {
+    let content = hud_text(&state, &running, *speed);
     for mut label in &mut labels {
         if label.0 != content {
             label.0.clone_from(&content);
         }
     }
+}
+
+fn hud_text(state: &RoadToolState, running: &SimulationRunning, speed: GameSpeed) -> String {
+    format!(
+        "{}\nSimulation: {} | speed: {}x\nSpace pause/resume · [ / ] speed · 3/4/5 zone · 6 clear zone · V density",
+        state.hud_text(),
+        if running.is_running() { "Running" } else { "Paused" },
+        speed.multiplier(),
+    )
 }
