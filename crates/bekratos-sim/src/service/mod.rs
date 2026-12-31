@@ -716,6 +716,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn equidistant_service_providers_use_cell_id_as_stable_tie_breaker() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+        use crate::zoning::{ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity};
+
+        let facility_source = include_str!("../../../../assets/services/facilities.ron")
+            .replace("range_mm: Some(80000)", "range_mm: Some(24000)");
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            crate::building::parse_catalog(include_str!(
+                "../../../../assets/buildings/catalog.ron"
+            ))
+            .unwrap(),
+        );
+        app.insert_resource(parse_facility_catalog(&facility_source).unwrap());
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(1),
+            start: WorldPos::new(0, 0, 0),
+            end: WorldPos::new(200_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().write_message(ZoneCommand::SetZone {
+            id: ZoneCommandId::new(2),
+            from: CellId::new(3, 1),
+            to: CellId::new(3, 1),
+            category: ZoneCategory::Residential,
+            density: ZoneDensity::Low,
+        });
+        for (id, cell) in [(3, CellId::new(0, 1)), (4, CellId::new(6, 1))] {
+            app.world_mut().write_message(FacilityCommand::Place {
+                id: FacilityCommandId::new(id),
+                cell,
+                definition_id: "police_station".to_owned(),
+            });
+        }
+
+        for _ in 0..8 {
+            app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        }
+
+        let state = app.world().resource::<ServiceState>();
+        assert_eq!(
+            state
+                .provider_by_service
+                .get(&CellId::new(3, 1))
+                .and_then(|providers| providers.get(&FacilityKind::Police)),
+            Some(&CellId::new(0, 1))
+        );
+    }
+
+    #[test]
     fn services_recompute_while_paused_and_idle_ticks_do_not_recompute() {
         use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
         use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
