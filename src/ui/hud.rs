@@ -63,7 +63,11 @@ fn hud_text(state: &RoadToolState, running: &SimulationRunning, speed: GameSpeed
     format!(
         "{}\nSimulation: {} | speed: {}x\nSpace pause/resume · [ / ] speed · 3/4/5 zone · 6 clear zone · V density",
         state.hud_text(),
-        if running.is_running() { "Running" } else { "Paused" },
+        if running.is_running() {
+            "Running"
+        } else {
+            "Paused"
+        },
         speed.multiplier(),
     )
 }

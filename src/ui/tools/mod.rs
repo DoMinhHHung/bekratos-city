@@ -6,8 +6,14 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::simulation::{
-    road::{RoadCommand, RoadCommandId, RoadCommandResult, RoadError, RoadNetwork, RoadTypeId, SegmentId, WorldPos},
-    zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandError, ZoneCommandId, ZoneCommandResult, ZoneDensity, zoneable_cells, CELL_SIZE_MM},
+    road::{
+        RoadCommand, RoadCommandId, RoadCommandResult, RoadError, RoadNetwork, RoadTypeId,
+        SegmentId, WorldPos,
+    },
+    zoning::{
+        CELL_SIZE_MM, CellId, ZoneCategory, ZoneCommand, ZoneCommandError, ZoneCommandId,
+        ZoneCommandResult, ZoneDensity, zoneable_cells,
+    },
 };
 
 const ROAD_TYPE_ID: u32 = 1;
@@ -523,9 +529,8 @@ fn read_zone_command_results(
 ) {
     for result in results.read() {
         if state.latest_zone_command_id == Some(result.command_id) {
-            state.latest_zone_result = Some(
-                result.result.as_ref().map(|_| ()).map_err(|error| *error),
-            );
+            state.latest_zone_result =
+                Some(result.result.as_ref().map(|_| ()).map_err(|error| *error));
         }
     }
 }
@@ -961,7 +966,10 @@ mod tests {
         app.init_resource::<RoadToolState>();
         app.init_resource::<ButtonInput<MouseButton>>();
         app.init_resource::<SeenZoneCommands>();
-        app.add_systems(Update, (handle_zone_mouse_actions, capture_zone_commands).chain());
+        app.add_systems(
+            Update,
+            (handle_zone_mouse_actions, capture_zone_commands).chain(),
+        );
         {
             let mut state = app.world_mut().resource_mut::<RoadToolState>();
             state.mode = RoadToolMode::ZoneResidential;
@@ -1022,7 +1030,12 @@ mod tests {
             .press(MouseButton::Right);
         app.world_mut().run_schedule(Update);
 
-        assert!(app.world().resource::<RoadToolState>().zone_drag_start.is_none());
+        assert!(
+            app.world()
+                .resource::<RoadToolState>()
+                .zone_drag_start
+                .is_none()
+        );
         assert!(app.world().resource::<SeenZoneCommands>().0.is_empty());
     }
 
