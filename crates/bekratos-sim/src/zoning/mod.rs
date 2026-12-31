@@ -990,7 +990,14 @@ mod tests {
 
         changed.clear();
         assert_eq!(
-            apply_zone_command(command, &roads, &mut state, &mut buildings, &mut changed),
+            apply_zone_command(
+                command,
+                &roads,
+                &mut state,
+                &mut buildings,
+                &FacilityState::default(),
+                &mut changed,
+            ),
             Err(ZoneCommandError::NoEligibleCells)
         );
         assert!(changed.is_empty());
