@@ -12,7 +12,7 @@ use crate::simulation::{
     },
     zoning::{
         CELL_SIZE_MM, CellId, ZoneCategory, ZoneCommand, ZoneCommandError, ZoneCommandId,
-        ZoneCommandResult, ZoneDensity, zoneable_cells,
+        ZoneCommandResult, ZoneDensity, zoneable_cells, MAX_ZONE_COMMAND_CELLS,
     },
 };
 
@@ -237,7 +237,6 @@ fn handle_tool_shortcuts(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut<Road
             ZoneDensity::Low => ZoneDensity::High,
             ZoneDensity::High => ZoneDensity::Low,
         };
-        state.zone_preview = None;
     }
     if keys.just_pressed(KeyCode::Escape) {
         cancel_in_progress_action(&mut state);
@@ -417,7 +416,19 @@ fn update_build_preview(
                 from: min,
                 to: max,
                 revision,
-                eligible: zoneable_cells(min, max, &network),
+                eligible: if state.mode == RoadToolMode::ZoneClear {
+                    let side = |low: i64, high: i64| {
+                        (i128::from(high) - i128::from(low) + 1) as u128
+                    };
+                    let area = side(min.x, max.x).saturating_mul(side(min.z, max.z));
+                    (area <= u128::from(MAX_ZONE_COMMAND_CELLS)).then(|| {
+                        (min.x..=max.x)
+                            .flat_map(|x| (min.z..=max.z).map(move |z| CellId::new(x, z)))
+                            .collect()
+                    })
+                } else {
+                    zoneable_cells(min, max, &network)
+                },
             });
         }
         if let Some(preview) = state.zone_preview.as_ref() {
