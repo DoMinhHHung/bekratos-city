@@ -449,7 +449,7 @@ fn recompute_services(
             .expect("road adjacency cache must match the current revision");
         recompute_component(
             *component,
-            (&roads, &buildings, &facilities, &catalog),
+            (&buildings, &facilities, &catalog),
             (component_cells, cell_access),
             (utilities, coverage, provider_by_service),
             (provider_distance_cache, adjacency),
@@ -462,8 +462,7 @@ fn recompute_services(
 
 fn recompute_component(
     component: NodeId,
-    (roads, buildings, facilities, catalog): (
-        &RoadNetwork,
+    (buildings, facilities, catalog): (
         &BuildingState,
         &FacilityState,
         &FacilityCatalog,
