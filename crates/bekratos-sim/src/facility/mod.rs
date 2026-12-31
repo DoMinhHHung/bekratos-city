@@ -534,9 +534,10 @@ pub fn road_access(cell: CellId, roads: &RoadNetwork) -> Option<RoadAccess> {
     nearest.map(|(_, access)| access)
 }
 
-fn road_adjacency(
-    roads: &RoadNetwork,
-) -> BTreeMap<crate::road::NodeId, Vec<(crate::road::NodeId, u64)>> {
+pub(crate) type RoadAdjacency =
+    BTreeMap<crate::road::NodeId, Vec<(crate::road::NodeId, u64)>>;
+
+pub(crate) fn road_adjacency(roads: &RoadNetwork) -> RoadAdjacency {
     let mut adjacency = roads
         .nodes()
         .map(|node| (node.id(), Vec::new()))
@@ -569,11 +570,12 @@ fn road_adjacency(
 }
 
 /// Deterministic Dijkstra. The ordered frontier is keyed by (distance, NodeId).
-pub fn shortest_node_distances(
-    roads: &RoadNetwork,
+/// Nodes beyond the maximum distance are not expanded or included in the returned map.
+pub(crate) fn shortest_node_distances_from_adjacency(
+    adjacency: &RoadAdjacency,
     source: crate::road::NodeId,
+    max_distance: u64,
 ) -> BTreeMap<crate::road::NodeId, u64> {
-    let adjacency = road_adjacency(roads);
     let mut distances = BTreeMap::from([(source, 0_u64)]);
     let mut frontier = BTreeSet::from([(0_u64, source)]);
     while let Some((distance, node)) = frontier.pop_first() {
@@ -582,6 +584,9 @@ pub fn shortest_node_distances(
         }
         for &(next, weight) in adjacency.get(&node).into_iter().flatten() {
             let candidate = distance.saturating_add(weight);
+            if candidate > max_distance {
+                continue;
+            }
             if distances.get(&next).is_none_or(|known| candidate < *known) {
                 if let Some(previous) = distances.insert(next, candidate) {
                     frontier.remove(&(previous, next));
@@ -593,7 +598,16 @@ pub fn shortest_node_distances(
     distances
 }
 
+pub fn shortest_node_distances(
+    roads: &RoadNetwork,
+    source: crate::road::NodeId,
+) -> BTreeMap<crate::road::NodeId, u64> {
+    let adjacency = road_adjacency(roads);
+    shortest_node_distances_from_adjacency(&adjacency, source, u64::MAX)
+}
+
 /// Reusable shortest-path maps from both endpoints of one facility access segment.
+#[derive(Debug, Clone)]
 pub struct RoadDistanceMap {
     source: RoadAccess,
     from_start: BTreeMap<crate::road::NodeId, u64>,
@@ -632,12 +646,29 @@ impl RoadDistanceMap {
 }
 
 /// Precomputes Dijkstra maps once per source access point for reuse across many targets.
-pub fn road_distances_from_access(roads: &RoadNetwork, source: RoadAccess) -> RoadDistanceMap {
+pub(crate) fn road_distances_from_access_with_adjacency(
+    adjacency: &RoadAdjacency,
+    source: RoadAccess,
+    max_distance: u64,
+) -> RoadDistanceMap {
     RoadDistanceMap {
         source,
-        from_start: shortest_node_distances(roads, source.start_node),
-        from_end: shortest_node_distances(roads, source.end_node),
+        from_start: shortest_node_distances_from_adjacency(
+            adjacency,
+            source.start_node,
+            max_distance,
+        ),
+        from_end: shortest_node_distances_from_adjacency(
+            adjacency,
+            source.end_node,
+            max_distance,
+        ),
     }
+}
+
+pub fn road_distances_from_access(roads: &RoadNetwork, source: RoadAccess) -> RoadDistanceMap {
+    let adjacency = road_adjacency(roads);
+    road_distances_from_access_with_adjacency(&adjacency, source, u64::MAX)
 }
 
 /// Shortest route distance between two road attachments, including same-segment travel.
