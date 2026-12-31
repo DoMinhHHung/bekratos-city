@@ -504,8 +504,14 @@ pub(crate) fn build_road_access_index(roads: &RoadNetwork) -> RoadAccessIndex {
     let half_cell = cell_size / 2;
     let mut index = RoadAccessIndex::default();
     for segment in roads.segments() {
-        let start = roads.node(segment.start_node()).expect("segment start node exists").position();
-        let end = roads.node(segment.end_node()).expect("segment end node exists").position();
+        let start = roads
+            .node(segment.start_node())
+            .expect("segment start node exists")
+            .position();
+        let end = roads
+            .node(segment.end_node())
+            .expect("segment end node exists")
+            .position();
         let min_x = ((i128::from(start.x.min(end.x)) - ACCESS_RADIUS_MM - half_cell)
             .div_euclid(cell_size))
         .clamp(-2_000, 1_999) as i64;
@@ -513,7 +519,11 @@ pub(crate) fn build_road_access_index(roads: &RoadNetwork) -> RoadAccessIndex {
             .div_euclid(cell_size))
         .clamp(-2_000, 1_999) as i64;
         for cell_x in min_x..=max_x {
-            index.by_cell_x.entry(cell_x).or_default().push(segment.id());
+            index
+                .by_cell_x
+                .entry(cell_x)
+                .or_default()
+                .push(segment.id());
         }
     }
     index
@@ -540,10 +550,8 @@ fn road_access_from_segments(
         let segment = roads.segment(segment_id)?;
         let start = roads.node(segment.start_node())?.position();
         let end = roads.node(segment.end_node())?.position();
-        if i128::from(point.z)
-            < i128::from(start.z.min(end.z)) - i128::from(ACCESS_RADIUS_MM)
-            || i128::from(point.z)
-                > i128::from(start.z.max(end.z)) + i128::from(ACCESS_RADIUS_MM)
+        if i128::from(point.z) < i128::from(start.z.min(end.z)) - i128::from(ACCESS_RADIUS_MM)
+            || i128::from(point.z) > i128::from(start.z.max(end.z)) + i128::from(ACCESS_RADIUS_MM)
         {
             continue;
         }
@@ -586,17 +594,11 @@ pub(crate) fn road_access_with_index(
     road_access_from_segments(
         cell,
         roads,
-        index
-            .by_cell_x
-            .get(&cell.x)
-            .into_iter()
-            .flatten()
-            .copied(),
+        index.by_cell_x.get(&cell.x).into_iter().flatten().copied(),
     )
 }
 
-pub(crate) type RoadAdjacency =
-    BTreeMap<crate::road::NodeId, Vec<(crate::road::NodeId, u64)>>;
+pub(crate) type RoadAdjacency = BTreeMap<crate::road::NodeId, Vec<(crate::road::NodeId, u64)>>;
 
 pub(crate) fn road_adjacency(roads: &RoadNetwork) -> RoadAdjacency {
     let mut adjacency = roads
@@ -719,11 +721,7 @@ pub(crate) fn road_distances_from_access_with_adjacency(
             source.start_node,
             max_distance,
         ),
-        from_end: shortest_node_distances_from_adjacency(
-            adjacency,
-            source.end_node,
-            max_distance,
-        ),
+        from_end: shortest_node_distances_from_adjacency(adjacency, source.end_node, max_distance),
     }
 }
 
@@ -806,21 +804,23 @@ mod tests {
         app.add_plugins(crate::SimulationPlugin);
         let mut command_id = 1_u64;
         for x in [-40_000, 0, 40_000] {
-            app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
-                id: crate::road::RoadCommandId::new(command_id),
-                start: crate::road::WorldPos::new(x, 0, -40_000),
-                end: crate::road::WorldPos::new(x, 0, 40_000),
-                road_type: crate::road::RoadTypeId::new(1),
-            });
+            app.world_mut()
+                .write_message(crate::road::RoadCommand::BuildStraight {
+                    id: crate::road::RoadCommandId::new(command_id),
+                    start: crate::road::WorldPos::new(x, 0, -40_000),
+                    end: crate::road::WorldPos::new(x, 0, 40_000),
+                    road_type: crate::road::RoadTypeId::new(1),
+                });
             command_id += 1;
         }
         for z in [-40_000, 0, 40_000] {
-            app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
-                id: crate::road::RoadCommandId::new(command_id),
-                start: crate::road::WorldPos::new(-40_000, 0, z),
-                end: crate::road::WorldPos::new(40_000, 0, z),
-                road_type: crate::road::RoadTypeId::new(1),
-            });
+            app.world_mut()
+                .write_message(crate::road::RoadCommand::BuildStraight {
+                    id: crate::road::RoadCommandId::new(command_id),
+                    start: crate::road::WorldPos::new(-40_000, 0, z),
+                    end: crate::road::WorldPos::new(40_000, 0, z),
+                    road_type: crate::road::RoadTypeId::new(1),
+                });
             command_id += 1;
         }
         app.world_mut().run_schedule(FixedUpdate);
@@ -828,17 +828,16 @@ mod tests {
 
         let mut seed = 0x5eed_f10d_u64;
         for step in 0..20_u64 {
-            seed = seed
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1);
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
             if step % 2 == 0 {
                 let z = 120_000 + step as i64 * 16_000;
-                app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
-                    id: crate::road::RoadCommandId::new(command_id),
-                    start: crate::road::WorldPos::new(-40_000, 0, z),
-                    end: crate::road::WorldPos::new(40_000, 0, z),
-                    road_type: crate::road::RoadTypeId::new(1),
-                });
+                app.world_mut()
+                    .write_message(crate::road::RoadCommand::BuildStraight {
+                        id: crate::road::RoadCommandId::new(command_id),
+                        start: crate::road::WorldPos::new(-40_000, 0, z),
+                        end: crate::road::WorldPos::new(40_000, 0, z),
+                        road_type: crate::road::RoadTypeId::new(1),
+                    });
                 command_id += 1;
             } else {
                 let segments = app
@@ -849,10 +848,11 @@ mod tests {
                     .collect::<Vec<_>>();
                 if !segments.is_empty() {
                     let index = (seed % segments.len() as u64) as usize;
-                    app.world_mut().write_message(crate::road::RoadCommand::RemoveSegment {
-                        id: crate::road::RoadCommandId::new(command_id),
-                        segment_id: segments[index],
-                    });
+                    app.world_mut()
+                        .write_message(crate::road::RoadCommand::RemoveSegment {
+                            id: crate::road::RoadCommandId::new(command_id),
+                            segment_id: segments[index],
+                        });
                     command_id += 1;
                 }
             }
@@ -867,12 +867,13 @@ mod tests {
         for index in 0..4_u64 {
             let start = index as i64 * 10_000;
             let end = start + 10_000;
-            app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
-                id: crate::road::RoadCommandId::new(index + 1),
-                start: crate::road::WorldPos::new(start, 0, 0),
-                end: crate::road::WorldPos::new(end, 0, 0),
-                road_type: crate::road::RoadTypeId::new(1),
-            });
+            app.world_mut()
+                .write_message(crate::road::RoadCommand::BuildStraight {
+                    id: crate::road::RoadCommandId::new(index + 1),
+                    start: crate::road::WorldPos::new(start, 0, 0),
+                    end: crate::road::WorldPos::new(end, 0, 0),
+                    road_type: crate::road::RoadTypeId::new(1),
+                });
         }
         app.world_mut().run_schedule(FixedUpdate);
         let roads = app.world().resource::<RoadNetwork>().clone();
@@ -991,12 +992,13 @@ mod tests {
             parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
                 .unwrap(),
         );
-        app.world_mut().write_message(crate::road::RoadCommand::BuildStraight {
-            id: crate::road::RoadCommandId::new(1),
-            start: crate::road::WorldPos::new(0, 0, 0),
-            end: crate::road::WorldPos::new(80_000, 0, 0),
-            road_type: crate::road::RoadTypeId::new(1),
-        });
+        app.world_mut()
+            .write_message(crate::road::RoadCommand::BuildStraight {
+                id: crate::road::RoadCommandId::new(1),
+                start: crate::road::WorldPos::new(0, 0, 0),
+                end: crate::road::WorldPos::new(80_000, 0, 0),
+                road_type: crate::road::RoadTypeId::new(1),
+            });
         app.world_mut().run_schedule(FixedUpdate);
         let cell = crate::zoning::CellId::new(0, 1);
         let command_id = FacilityCommandId::new(44);
@@ -1011,7 +1013,12 @@ mod tests {
         let result = results.iter_current_update_messages().next().unwrap();
         assert_eq!(result.command_id, command_id);
         assert_eq!(result.result, Err(FacilityCommandError::UnknownDefinition));
-        assert!(app.world().resource::<FacilityState>().facilities().is_empty());
+        assert!(
+            app.world()
+                .resource::<FacilityState>()
+                .facilities()
+                .is_empty()
+        );
     }
 
     #[test]
