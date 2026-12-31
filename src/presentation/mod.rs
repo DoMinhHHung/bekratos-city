@@ -4,6 +4,7 @@
 use bevy::prelude::{App, Plugin};
 
 mod building_mesh;
+mod cell_visual;
 mod camera;
 mod citizen_visual;
 pub(crate) mod effects;
@@ -18,6 +19,7 @@ impl Plugin for PresentationPlugin {
             camera::CameraPlugin,
             road_mesh::RoadMeshPlugin,
             building_mesh::BuildingMeshPlugin,
+            cell_visual::CellVisualPlugin,
             citizen_visual::CitizenVisualPlugin,
             effects::EffectsPlugin,
         ));
