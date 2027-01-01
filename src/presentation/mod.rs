@@ -8,6 +8,7 @@ mod camera;
 mod cell_visual;
 mod citizen_visual;
 pub(crate) mod effects;
+mod facility_visual;
 mod road_mesh;
 pub(crate) mod service_overlay;
 
@@ -23,6 +24,7 @@ impl Plugin for PresentationPlugin {
             cell_visual::CellVisualPlugin,
             citizen_visual::CitizenVisualPlugin,
             effects::EffectsPlugin,
+            facility_visual::FacilityVisualPlugin,
             service_overlay::ServiceOverlayPlugin,
         ));
     }
