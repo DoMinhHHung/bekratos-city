@@ -316,7 +316,16 @@ fn rebuild_topology_cache(
                     &mut affected_cells,
                 );
             }
-            if let Some((_, _, new_start_pos, new_end_pos)) = current_snapshot.get(id) {
+            if let Some((start, end, new_start_pos, new_end_pos)) = current_snapshot.get(id) {
+                // A new connector can merge old components even when every attached cell is
+                // farther than the access radius from the connector itself. Mark both old
+                // endpoint components so all of their cells are detached and reattached.
+                if let Some(component) = state.node_components.get(start) {
+                    old_affected.insert(*component);
+                }
+                if let Some(component) = state.node_components.get(end) {
+                    old_affected.insert(*component);
+                }
                 collect_cells_near_segment(
                     &state.cell_components,
                     *new_start_pos,
@@ -445,15 +454,31 @@ fn recompute_services(
             rebuild_all_adjacency,
         );
         state.road_adjacency = Some((roads.revision(), adjacency));
-        state.provider_distance_cache.clear();
-        rebuild_topology_cache(
+        let affected = rebuild_topology_cache(
             &roads,
             (&buildings, &facilities),
             &access_index,
             (&changed_cells, &changed_segments),
             current_snapshot,
             &mut state,
-        )
+        );
+        // Road edits cannot change routes in disconnected components. Keep their provider
+        // distance maps warm; invalidate only providers detached or reattached in dirty networks.
+        let stale_providers = state
+            .provider_distance_cache
+            .keys()
+            .copied()
+            .filter(|cell| {
+                state
+                    .cell_components
+                    .get(cell)
+                    .is_none_or(|component| affected.contains(component))
+            })
+            .collect::<Vec<_>>();
+        for provider in stale_providers {
+            state.provider_distance_cache.remove(&provider);
+        }
+        affected
     } else {
         if rebuild_all_access {
             access_index = build_road_access_index(&roads);
@@ -1081,6 +1106,171 @@ mod tests {
                 .get(&CellId::new(3, 1))
                 .and_then(|providers| providers.get(&FacilityKind::Police)),
             Some(&CellId::new(0, 1))
+        );
+    }
+
+    #[test]
+    fn localized_road_edit_preserves_unaffected_provider_distance_cache() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, WorldPos};
+        use crate::zoning::CellId;
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+
+        let provider_a = CellId::new(0, 1);
+        let provider_b = CellId::new(25, 1);
+        for (id, start, end) in [(1, (0, 0), (80_000, 0)), (2, (200_000, 0), (280_000, 0))] {
+            app.world_mut().write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(id),
+                start: WorldPos::new(start.0, 0, start.1),
+                end: WorldPos::new(end.0, 0, end.1),
+                road_type: RoadTypeId::new(1),
+            });
+        }
+        for (id, cell) in [(3, provider_a), (4, provider_b)] {
+            app.world_mut().write_message(FacilityCommand::Place {
+                id: FacilityCommandId::new(id),
+                cell,
+                definition_id: "police_station".to_owned(),
+            });
+        }
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+
+        {
+            let services = app.world().resource::<ServiceState>();
+            assert!(services.provider_distance_cache.contains_key(&provider_a));
+            assert!(services.provider_distance_cache.contains_key(&provider_b));
+        }
+
+        let segment_a = app
+            .world()
+            .resource::<RoadNetwork>()
+            .segments()
+            .find(|segment| {
+                let roads = app.world().resource::<RoadNetwork>();
+                let start = roads.node(segment.start_node()).unwrap().position();
+                let end = roads.node(segment.end_node()).unwrap().position();
+                (start.x == 0 && end.x == 80_000) || (start.x == 80_000 && end.x == 0)
+            })
+            .expect("component A road segment exists")
+            .id();
+        app.world_mut().write_message(RoadCommand::RemoveSegment {
+            id: RoadCommandId::new(5),
+            segment_id: segment_a,
+        });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+
+        let services = app.world().resource::<ServiceState>();
+        assert!(
+            !services.provider_distance_cache.contains_key(&provider_a),
+            "the provider detached by the road edit must lose its stale distance map"
+        );
+        assert!(
+            services.provider_distance_cache.contains_key(&provider_b),
+            "a provider in a disconnected, unchanged component must keep its cached distance map"
+        );
+    }
+
+    #[test]
+    fn connecting_remote_components_recomputes_all_attached_cells() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+        use crate::zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity};
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            crate::building::parse_catalog(include_str!(
+                "../../../../assets/buildings/catalog.ron"
+            ))
+            .unwrap(),
+        );
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+
+        // The facilities are attached to component A, while the house is attached to B.
+        // All five cells are more than 24 m from the future connector (80 m to 200 m).
+        for (id, start, end) in [(1, (0, 0), (80_000, 0)), (2, (200_000, 0), (280_000, 0))] {
+            app.world_mut().write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(id),
+                start: WorldPos::new(start.0, 0, start.1),
+                end: WorldPos::new(end.0, 0, end.1),
+                road_type: RoadTypeId::new(1),
+            });
+        }
+        let building_cell = CellId::new(34, 1);
+        app.world_mut().write_message(ZoneCommand::SetZone {
+            id: ZoneCommandId::new(3),
+            from: building_cell,
+            to: building_cell,
+            category: ZoneCategory::Residential,
+            density: ZoneDensity::Low,
+        });
+        for (offset, definition_id) in [
+            "electricity_plant",
+            "water_plant",
+            "sewage_plant",
+            "waste_depot",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            app.world_mut().write_message(FacilityCommand::Place {
+                id: FacilityCommandId::new(10 + offset as u64),
+                cell: CellId::new(offset as i64, 1),
+                definition_id: definition_id.to_owned(),
+            });
+        }
+
+        for _ in 0..80 {
+            app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        }
+
+        assert!(
+            app.world()
+                .resource::<BuildingState>()
+                .building(building_cell)
+                .is_some_and(|building| building.stage() == BuildingStage::Occupied),
+            "the remote test building must be occupied before checking allocation"
+        );
+        assert!(
+            !app.world()
+                .resource::<ServiceState>()
+                .utilities_satisfied(building_cell),
+            "disconnected components must not share utility supply"
+        );
+        let recomputations_before = app
+            .world()
+            .resource::<ServiceState>()
+            .recomputed_components();
+
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(20),
+            start: WorldPos::new(80_000, 0, 0),
+            end: WorldPos::new(200_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+
+        assert!(
+            app.world()
+                .resource::<ServiceState>()
+                .utilities_satisfied(building_cell),
+            "connecting remote components must make the A-side utilities available to the B-side house"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<ServiceState>()
+                .recomputed_components(),
+            recomputations_before + 1,
+            "the merged network must be recomputed once"
         );
     }
 
