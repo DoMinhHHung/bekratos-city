@@ -33,7 +33,7 @@ Acceptance evidence:
 
 **Status: In Progress**
 
-Milestone 1 is delivered in two ordered stages. M1a and M1b are complete and accepted.
+Milestone 1 is delivered in two ordered stages. M1a and M1b are complete and accepted. The milestone also includes game-time pause/speed controls. Their implementation is in open PR #11; M1 therefore remains In Progress until that PR is merged and the required checks pass on the merged revision.
 
 ### M1a — Road Simulation (Headless)
 
@@ -123,7 +123,9 @@ Acceptance criteria:
 
 ## Milestone 3 — Utilities and Public Services
 
-**Status: Preparing**
+**Status: In Progress**
+
+M3 is split into headless simulation and game presentation. Simulation and the 5,000-road / 5,000-building / 100-facility benchmark are under review in PR #12; facility placement tools, startup catalog loading, and service overlays are under review in stacked PR #13. M3 remains In Progress until both changes are accepted, merged, and their required CI passes on the merged revision.
 
 Model city infrastructure networks and service coverage.
 

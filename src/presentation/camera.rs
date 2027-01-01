@@ -2,6 +2,7 @@
 
 use bevy::input::InputSystems;
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
+use bevy::light::GlobalAmbientLight;
 use bevy::prelude::*;
 use bevy::time::{Real, Time};
 
@@ -12,6 +13,7 @@ const CAMERA_ZOOM_SPEED: f32 = 24.0;
 const CAMERA_MIN_DISTANCE: f32 = 20.0;
 const CAMERA_MAX_DISTANCE: f32 = 1_200.0;
 const SCROLL_PIXELS_PER_LINE: f32 = 100.0;
+const AMBIENT_BRIGHTNESS: f32 = 900.0;
 const CAMERA_PITCH_RADIANS: f32 = 0.959_931_1;
 
 #[derive(Resource, Debug, Clone, Copy)]
@@ -38,6 +40,11 @@ pub(super) struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
+        // Lifts faces turned away from the sun, which are otherwise nearly black.
+        app.insert_resource(GlobalAmbientLight {
+            brightness: AMBIENT_BRIGHTNESS,
+            ..default()
+        });
         app.init_resource::<CameraRig>()
             .add_systems(Startup, spawn_camera_and_ground)
             .add_systems(PreUpdate, update_camera_rig.after(InputSystems));

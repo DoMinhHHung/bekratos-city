@@ -8,8 +8,11 @@ use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use serde::Deserialize;
 
-use crate::schedule::{SimulationClock, SimulationSet};
-use crate::zoning::{CellChanged, CellId, Zone, ZoneCategory, ZoneDensity, ZoningState};
+use crate::{
+    schedule::{SimulationClock, SimulationSet},
+    service::ServiceState,
+    zoning::{CellChanged, CellId, Zone, ZoneCategory, ZoneDensity, ZoningState},
+};
 
 const CATALOG_VERSION: u32 = 1;
 const MAX_BUILDINGS_STARTED_PER_TICK: usize = 4;
@@ -276,11 +279,12 @@ impl Plugin for BuildingPlugin {
     }
 }
 
-fn advance_buildings(
+pub(crate) fn advance_buildings(
     mut state: ResMut<BuildingState>,
     zones: Res<ZoningState>,
     catalog: Option<Res<BuildingCatalog>>,
     clock: Res<SimulationClock>,
+    services: Res<ServiceState>,
     mut changed: MessageWriter<CellChanged>,
 ) {
     let Some(catalog) = catalog else {
@@ -311,6 +315,10 @@ fn advance_buildings(
                 }
             }
             BuildingStage::Occupied => {
+                if services.is_enabled() && !services.utilities_satisfied(cell) {
+                    state.schedule(cell, tick.saturating_add(100));
+                    continue;
+                }
                 let next_level = current.definition.level.saturating_add(1);
                 let Some(next_definition) = catalog
                     .select(
@@ -829,13 +837,45 @@ mod tests {
     }
 
     #[test]
-    fn identical_command_sequences_produce_identical_building_state() {
-        fn run_sequence() -> BuildingState {
+    fn identical_command_sequences_replay_all_state_and_outcomes_per_tick() {
+        use bevy_ecs::message::Messages;
+
+        type ReplaySnapshot = (
+            BuildingState,
+            BTreeMap<CellId, Zone>,
+            crate::road::RoadNetwork,
+            Vec<crate::road::RoadCommandResult>,
+            Vec<crate::zoning::ZoneCommandResult>,
+            Vec<crate::zoning::CellChanged>,
+        );
+
+        fn run_sequence() -> Vec<ReplaySnapshot> {
             let mut app = lifecycle_app(true, 5);
+            let mut replay = Vec::new();
             for _ in 0..9 {
                 tick(&mut app);
+                replay.push((
+                    app.world().resource::<BuildingState>().clone(),
+                    app.world().resource::<ZoningState>().zones().clone(),
+                    app.world().resource::<crate::road::RoadNetwork>().clone(),
+                    app.world()
+                        .resource::<Messages<crate::road::RoadCommandResult>>()
+                        .iter_current_update_messages()
+                        .cloned()
+                        .collect(),
+                    app.world()
+                        .resource::<Messages<crate::zoning::ZoneCommandResult>>()
+                        .iter_current_update_messages()
+                        .cloned()
+                        .collect(),
+                    app.world()
+                        .resource::<Messages<crate::zoning::CellChanged>>()
+                        .iter_current_update_messages()
+                        .cloned()
+                        .collect(),
+                ));
             }
-            app.world().resource::<BuildingState>().clone()
+            replay
         }
 
         assert_eq!(run_sequence(), run_sequence());

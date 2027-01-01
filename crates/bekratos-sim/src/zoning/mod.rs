@@ -9,6 +9,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use serde::Deserialize;
 
 use crate::building::BuildingState;
+use crate::facility::FacilityState;
 use crate::road::{RoadNetwork, SegmentId, WorldPos};
 use crate::schedule::SimulationSet;
 
@@ -168,6 +169,68 @@ pub fn can_zone(cell: CellId, roads: &RoadNetwork) -> bool {
 
 /// Zoneable cells of an inclusive rectangle, for previews. Unlike calling [`can_zone`] per cell,
 /// this scans the road network once. Returns `None` above the per-command cell limit.
+/// Checks a set of sparse cells against one shared road-span collection.
+pub(crate) fn zoneable_subset(cells: &[CellId], roads: &RoadNetwork) -> BTreeSet<CellId> {
+    let cells = cells.iter().copied().collect::<BTreeSet<_>>();
+    if cells.is_empty() {
+        return BTreeSet::new();
+    }
+
+    let mut frontage = BTreeSet::new();
+    let mut blocked = BTreeSet::new();
+    let padding = i128::from(CANDIDATE_PADDING_MM);
+    let size = i128::from(CELL_SIZE_MM);
+
+    // Visit each road once, then inspect only facility cells in its expanded cell bounds.
+    for segment in roads.segments() {
+        let start = roads
+            .node(segment.start_node())
+            .expect("road segment start node must exist")
+            .position();
+        let end = roads
+            .node(segment.end_node())
+            .expect("road segment end node must exist")
+            .position();
+        let min_x = ((i128::from(start.x.min(end.x)) - padding).div_euclid(size))
+            .clamp(-2_000, 1_999) as i64;
+        let max_x = ((i128::from(start.x.max(end.x)) + padding).div_euclid(size))
+            .clamp(-2_000, 1_999) as i64;
+        let min_z = ((i128::from(start.z.min(end.z)) - padding).div_euclid(size))
+            .clamp(-2_000, 1_999) as i64;
+        let max_z = ((i128::from(start.z.max(end.z)) + padding).div_euclid(size))
+            .clamp(-2_000, 1_999) as i64;
+        if min_x > max_x || min_z > max_z {
+            continue;
+        }
+
+        let lower = CellId::new(min_x, i64::MIN);
+        let upper = CellId::new(max_x, i64::MAX);
+        for cell in cells.range(lower..=upper) {
+            if !(min_z..=max_z).contains(&cell.z) || blocked.contains(cell) {
+                continue;
+            }
+            if segment_square_within_radius(start, end, *cell, ROAD_HALF_WIDTH_MM) {
+                blocked.insert(*cell);
+                frontage.remove(cell);
+            } else if point_within_segment_radius(
+                cell.center(),
+                start,
+                end,
+                ZONE_FRONTAGE_RADIUS_MM,
+            ) {
+                frontage.insert(*cell);
+            }
+        }
+    }
+
+    cells
+        .into_iter()
+        .filter(|cell| {
+            cell.is_within_world_bounds() && frontage.contains(cell) && !blocked.contains(cell)
+        })
+        .collect()
+}
+
 pub fn zoneable_cells(from: CellId, to: CellId, roads: &RoadNetwork) -> Option<Vec<CellId>> {
     let min = CellId::new(from.x.min(to.x), from.z.min(to.z));
     let max = CellId::new(from.x.max(to.x), from.z.max(to.z));
@@ -271,13 +334,14 @@ fn update_zone_command_messages(mut commands: ResMut<Messages<ZoneCommand>>) {
     commands.update();
 }
 
-fn process_zone_commands(
+pub(crate) fn process_zone_commands(
     mut commands: MessageReader<ZoneCommand>,
     mut results: MessageWriter<ZoneCommandResult>,
     mut changed: MessageWriter<CellChanged>,
     roads: Res<RoadNetwork>,
     mut state: ResMut<ZoningState>,
     mut buildings: ResMut<BuildingState>,
+    facilities: Res<FacilityState>,
 ) {
     for command in commands.read().copied() {
         let mut changed_cells = Vec::new();
@@ -286,6 +350,7 @@ fn process_zone_commands(
             &roads,
             &mut state,
             &mut buildings,
+            &facilities,
             &mut changed_cells,
         );
         for cell in changed_cells {
@@ -303,6 +368,7 @@ fn apply_zone_command(
     roads: &RoadNetwork,
     state: &mut ZoningState,
     buildings: &mut BuildingState,
+    facilities: &FacilityState,
     changed: &mut Vec<CellId>,
 ) -> Result<ZoneCommandOutcome, ZoneCommandError> {
     let (from, to) = match command {
@@ -331,7 +397,10 @@ fn apply_zone_command(
             for x in min_x..=max_x {
                 for z in min_z..=max_z {
                     let cell = CellId::new(x, z);
-                    if !zoneable(cell, &spans) || state.zones.get(&cell) == Some(&zone) {
+                    if !zoneable(cell, &spans)
+                        || facilities.contains(cell)
+                        || state.zones.get(&cell) == Some(&zone)
+                    {
                         continue;
                     }
                     state.zones.insert(cell, zone);
@@ -898,6 +967,7 @@ mod tests {
             &roads,
             &mut state,
             &mut buildings,
+            &FacilityState::default(),
             &mut changed,
         );
         assert_eq!(
@@ -918,6 +988,7 @@ mod tests {
             &roads,
             &mut state,
             &mut buildings,
+            &FacilityState::default(),
             &mut changed,
         );
         assert_eq!(accepted, Err(ZoneCommandError::NothingToClear));
@@ -931,6 +1002,7 @@ mod tests {
             &roads,
             &mut state,
             &mut buildings,
+            &FacilityState::default(),
             &mut changed,
         );
         assert_eq!(rejected, Err(ZoneCommandError::TooLarge));
@@ -958,7 +1030,14 @@ mod tests {
         };
 
         assert_eq!(
-            apply_zone_command(command, &roads, &mut state, &mut buildings, &mut changed),
+            apply_zone_command(
+                command,
+                &roads,
+                &mut state,
+                &mut buildings,
+                &FacilityState::default(),
+                &mut changed,
+            ),
             Ok(ZoneCommandOutcome::Set {
                 changed_cells: vec![CellId::new(0, 2), CellId::new(1, 2)],
             })
@@ -975,7 +1054,14 @@ mod tests {
 
         changed.clear();
         assert_eq!(
-            apply_zone_command(command, &roads, &mut state, &mut buildings, &mut changed),
+            apply_zone_command(
+                command,
+                &roads,
+                &mut state,
+                &mut buildings,
+                &FacilityState::default(),
+                &mut changed,
+            ),
             Err(ZoneCommandError::NoEligibleCells)
         );
         assert!(changed.is_empty());
@@ -990,6 +1076,7 @@ mod tests {
                 &roads,
                 &mut state,
                 &mut buildings,
+                &FacilityState::default(),
                 &mut changed,
             ),
             Ok(ZoneCommandOutcome::Cleared {
