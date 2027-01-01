@@ -959,9 +959,8 @@ mod tests {
 
     use super::{
         FacilityPreviewResources, RoadToolMode, RoadToolState, cancel_in_progress_action,
-        facility_cell_is_valid,
-        handle_facility_mouse_actions, handle_mouse_actions, handle_tool_shortcuts,
-        handle_zone_mouse_actions, nearest_segment_within_remove_radius,
+        facility_cell_is_valid, handle_facility_mouse_actions, handle_mouse_actions,
+        handle_tool_shortcuts, handle_zone_mouse_actions, nearest_segment_within_remove_radius,
         next_facility_definition_id, ray_to_world_pos, read_road_command_results,
         update_cursor_from_camera, within_remove_radius,
     };
@@ -1430,10 +1429,12 @@ mod tests {
     #[test]
     fn facility_placement_click_emits_correlated_command() {
         let mut app = App::new();
-        let mut state = RoadToolState::default();
-        state.mode = RoadToolMode::FacilityPlace;
-        state.selected_facility_id = Some("electricity_plant".to_owned());
-        state.cursor = Some(WorldPos::new(4_000, 0, 20_000));
+        let state = RoadToolState {
+            mode: RoadToolMode::FacilityPlace,
+            selected_facility_id: Some("electricity_plant".to_owned()),
+            cursor: Some(WorldPos::new(4_000, 0, 20_000)),
+            ..Default::default()
+        };
         app.insert_resource(state);
         app.init_resource::<ButtonInput<MouseButton>>();
         app.add_message::<FacilityCommand>();
@@ -1471,10 +1472,12 @@ mod tests {
     #[test]
     fn facility_click_over_hud_does_not_emit_a_command() {
         let mut app = App::new();
-        let mut state = RoadToolState::default();
-        state.mode = RoadToolMode::FacilityPlace;
-        state.selected_facility_id = Some("clinic".to_owned());
-        state.cursor = Some(WorldPos::new(4_000, 0, 20_000));
+        let state = RoadToolState {
+            mode: RoadToolMode::FacilityPlace,
+            selected_facility_id: Some("clinic".to_owned()),
+            cursor: Some(WorldPos::new(4_000, 0, 20_000)),
+            ..Default::default()
+        };
         app.insert_resource(state);
         app.init_resource::<ButtonInput<MouseButton>>();
         app.add_message::<FacilityCommand>();
