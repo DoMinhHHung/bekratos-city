@@ -454,15 +454,31 @@ fn recompute_services(
             rebuild_all_adjacency,
         );
         state.road_adjacency = Some((roads.revision(), adjacency));
-        state.provider_distance_cache.clear();
-        rebuild_topology_cache(
+        let affected = rebuild_topology_cache(
             &roads,
             (&buildings, &facilities),
             &access_index,
             (&changed_cells, &changed_segments),
             current_snapshot,
             &mut state,
-        )
+        );
+        // Road edits cannot change routes in disconnected components. Keep their provider
+        // distance maps warm; invalidate only providers detached or reattached in dirty networks.
+        let stale_providers = state
+            .provider_distance_cache
+            .keys()
+            .copied()
+            .filter(|cell| {
+                state
+                    .cell_components
+                    .get(cell)
+                    .is_none_or(|component| affected.contains(component))
+            })
+            .collect::<Vec<_>>();
+        for provider in stale_providers {
+            state.provider_distance_cache.remove(&provider);
+        }
+        affected
     } else {
         if rebuild_all_access {
             access_index = build_road_access_index(&roads);
@@ -1090,6 +1106,73 @@ mod tests {
                 .get(&CellId::new(3, 1))
                 .and_then(|providers| providers.get(&FacilityKind::Police)),
             Some(&CellId::new(0, 1))
+        );
+    }
+
+    #[test]
+    fn localized_road_edit_preserves_unaffected_provider_distance_cache() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, WorldPos};
+        use crate::zoning::CellId;
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+
+        let provider_a = CellId::new(0, 1);
+        let provider_b = CellId::new(25, 1);
+        for (id, start, end) in [(1, (0, 0), (80_000, 0)), (2, (200_000, 0), (280_000, 0))] {
+            app.world_mut().write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(id),
+                start: WorldPos::new(start.0, 0, start.1),
+                end: WorldPos::new(end.0, 0, end.1),
+                road_type: RoadTypeId::new(1),
+            });
+        }
+        for (id, cell) in [(3, provider_a), (4, provider_b)] {
+            app.world_mut().write_message(FacilityCommand::Place {
+                id: FacilityCommandId::new(id),
+                cell,
+                definition_id: "police_station".to_owned(),
+            });
+        }
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+
+        {
+            let services = app.world().resource::<ServiceState>();
+            assert!(services.provider_distance_cache.contains_key(&provider_a));
+            assert!(services.provider_distance_cache.contains_key(&provider_b));
+        }
+
+        let segment_a = app
+            .world()
+            .resource::<RoadNetwork>()
+            .segments()
+            .find(|segment| {
+                let roads = app.world().resource::<RoadNetwork>();
+                let start = roads.node(segment.start_node()).unwrap().position();
+                let end = roads.node(segment.end_node()).unwrap().position();
+                (start.x == 0 && end.x == 80_000) || (start.x == 80_000 && end.x == 0)
+            })
+            .expect("component A road segment exists")
+            .id();
+        app.world_mut().write_message(RoadCommand::RemoveSegment {
+            id: RoadCommandId::new(5),
+            segment_id: segment_a,
+        });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+
+        let services = app.world().resource::<ServiceState>();
+        assert!(
+            !services.provider_distance_cache.contains_key(&provider_a),
+            "the provider detached by the road edit must lose its stale distance map"
+        );
+        assert!(
+            services.provider_distance_cache.contains_key(&provider_b),
+            "a provider in a disconnected, unchanged component must keep its cached distance map"
         );
     }
 
