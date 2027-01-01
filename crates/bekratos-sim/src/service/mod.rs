@@ -1114,10 +1114,7 @@ mod tests {
 
         // The facilities are attached to component A, while the house is attached to B.
         // All five cells are more than 24 m from the future connector (80 m to 200 m).
-        for (id, start, end) in [
-            (1, (0, 0), (80_000, 0)),
-            (2, (200_000, 0), (280_000, 0)),
-        ] {
+        for (id, start, end) in [(1, (0, 0), (80_000, 0)), (2, (200_000, 0), (280_000, 0))] {
             app.world_mut().write_message(RoadCommand::BuildStraight {
                 id: RoadCommandId::new(id),
                 start: WorldPos::new(start.0, 0, start.1),
