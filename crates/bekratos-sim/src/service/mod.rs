@@ -316,7 +316,16 @@ fn rebuild_topology_cache(
                     &mut affected_cells,
                 );
             }
-            if let Some((_, _, new_start_pos, new_end_pos)) = current_snapshot.get(id) {
+            if let Some((start, end, new_start_pos, new_end_pos)) = current_snapshot.get(id) {
+                // A new connector can merge old components even when every attached cell is
+                // farther than the access radius from the connector itself. Mark both old
+                // endpoint components so all of their cells are detached and reattached.
+                if let Some(component) = state.node_components.get(start) {
+                    old_affected.insert(*component);
+                }
+                if let Some(component) = state.node_components.get(end) {
+                    old_affected.insert(*component);
+                }
                 collect_cells_near_segment(
                     &state.cell_components,
                     *new_start_pos,
@@ -1081,6 +1090,107 @@ mod tests {
                 .get(&CellId::new(3, 1))
                 .and_then(|providers| providers.get(&FacilityKind::Police)),
             Some(&CellId::new(0, 1))
+        );
+    }
+
+    #[test]
+    fn connecting_remote_components_recomputes_all_attached_cells() {
+        use crate::facility::{FacilityCommand, FacilityCommandId, parse_facility_catalog};
+        use crate::road::{RoadCommand, RoadCommandId, RoadTypeId, WorldPos};
+        use crate::zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity};
+
+        let mut app = App::new();
+        app.add_plugins(crate::SimulationPlugin);
+        app.insert_resource(
+            crate::building::parse_catalog(include_str!(
+                "../../../../assets/buildings/catalog.ron"
+            ))
+            .unwrap(),
+        );
+        app.insert_resource(
+            parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+                .unwrap(),
+        );
+
+        // The facilities are attached to component A, while the house is attached to B.
+        // All five cells are more than 24 m from the future connector (80 m to 200 m).
+        for (id, start, end) in [
+            (1, (0, 0), (80_000, 0)),
+            (2, (200_000, 0), (280_000, 0)),
+        ] {
+            app.world_mut().write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(id),
+                start: WorldPos::new(start.0, 0, start.1),
+                end: WorldPos::new(end.0, 0, end.1),
+                road_type: RoadTypeId::new(1),
+            });
+        }
+        let building_cell = CellId::new(34, 1);
+        app.world_mut().write_message(ZoneCommand::SetZone {
+            id: ZoneCommandId::new(3),
+            from: building_cell,
+            to: building_cell,
+            category: ZoneCategory::Residential,
+            density: ZoneDensity::Low,
+        });
+        for (offset, definition_id) in [
+            "electricity_plant",
+            "water_plant",
+            "sewage_plant",
+            "waste_depot",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            app.world_mut().write_message(FacilityCommand::Place {
+                id: FacilityCommandId::new(10 + offset as u64),
+                cell: CellId::new(offset as i64, 1),
+                definition_id: definition_id.to_owned(),
+            });
+        }
+
+        for _ in 0..80 {
+            app.world_mut().run_schedule(bevy_app::FixedUpdate);
+        }
+
+        assert!(
+            app.world()
+                .resource::<BuildingState>()
+                .building(building_cell)
+                .is_some_and(|building| building.stage() == BuildingStage::Occupied),
+            "the remote test building must be occupied before checking allocation"
+        );
+        assert!(
+            !app.world()
+                .resource::<ServiceState>()
+                .utilities_satisfied(building_cell),
+            "disconnected components must not share utility supply"
+        );
+        let recomputations_before = app
+            .world()
+            .resource::<ServiceState>()
+            .recomputed_components();
+
+        app.world_mut().write_message(RoadCommand::BuildStraight {
+            id: RoadCommandId::new(20),
+            start: WorldPos::new(80_000, 0, 0),
+            end: WorldPos::new(200_000, 0, 0),
+            road_type: RoadTypeId::new(1),
+        });
+        app.world_mut().run_schedule(bevy_app::FixedUpdate);
+
+        assert!(
+            app.world()
+                .resource::<ServiceState>()
+                .utilities_satisfied(building_cell),
+            "connecting remote components must make the A-side utilities available to the B-side house"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<ServiceState>()
+                .recomputed_components(),
+            recomputations_before + 1,
+            "the merged network must be recomputed once"
         );
     }
 
