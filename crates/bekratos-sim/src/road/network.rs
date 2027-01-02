@@ -138,8 +138,8 @@ impl RoadNetwork {
                 record.position.z,
             );
             if position.y != 0
-                || position.x.abs() > ROAD_WORLD_BOUND_MM
-                || position.z.abs() > ROAD_WORLD_BOUND_MM
+                || !(-ROAD_WORLD_BOUND_MM..=ROAD_WORLD_BOUND_MM).contains(&position.x)
+                || !(-ROAD_WORLD_BOUND_MM..=ROAD_WORLD_BOUND_MM).contains(&position.z)
             {
                 return Err(format!("road node {} has an invalid position", record.id));
             }
@@ -244,7 +244,7 @@ impl RoadNetwork {
             return Err("road network contains an isolated node".to_owned());
         }
 
-        for (node_id, node) in &nodes {
+        for node_id in nodes.keys() {
             let expected = expected_incidence.get(&node_id.get()).cloned().unwrap_or_default();
             let persisted = persisted_incidence.get(&node_id.get()).cloned().unwrap_or_default();
             if expected != persisted {
