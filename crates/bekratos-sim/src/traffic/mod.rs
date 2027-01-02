@@ -1208,10 +1208,7 @@ mod tests {
         // Independent oracle for this one-edge topology: both job cells are 16 m
         // from the home attachment, and the lower CellId wins the equal-distance tie.
         let expected_distance_mm = 16_000_u64;
-        assert_eq!(
-            i64::from(earlier_job.x.abs_diff(home.x)) * 8_000,
-            i64::try_from(expected_distance_mm).unwrap()
-        );
+        assert_eq!(earlier_job.x.abs_diff(home.x) * 8_000, expected_distance_mm);
     }
 
     #[test]
