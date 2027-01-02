@@ -19,9 +19,10 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo check --locked --workspace --all-targets --all-features
 cargo test --locked --workspace --all-targets --all-features
+# Faster iterative development after the first compile (uses Bevy dynamic linking).
+cargo dev
+# Normal development run without dynamic linking.
 cargo run -p bekratos-city
-# Faster iterative builds after the first compile (uses Bevy dynamic linking).
-cargo run -p bekratos-city --features bevy/dynamic_linking
 cargo build --locked -p bekratos-city --target wasm32-unknown-unknown --release
 ~~~
 
@@ -43,13 +44,23 @@ application compatibility. `core/time.rs` owns M1 pause/speed controls (Space to
 ## Build profile trade-offs
 
 Development builds use optimized project code and highly optimized dependencies to keep runtime
-iteration representative. Release builds use thin LTO and one codegen unit; this can improve final
-code generation but makes clean release and WebAssembly builds take longer. For repeated local
-iteration, `cargo run --features bevy/dynamic_linking` uses Bevy's dynamic linking feature without
-declaring it as a project feature. Do not add that feature to the manifest's own `[features]` table.
+iteration representative. Debug information is limited to line tables for the game crate, while
+dependency debug information is disabled to reduce linker memory use. Temporarily set
+`[profile.dev].debug = true` when local-variable inspection is required.
 
-The first Bevy build downloads and compiles a substantial dependency graph; use incremental builds
-and avoid unnecessary clean builds on constrained machines.
+The `cargo dev` alias runs the game with Bevy's `dynamic_linking` feature enabled for faster
+incremental relinking. The feature is supplied on that command only and is not part of the normal
+dependency feature set. Use ordinary `cargo run` or `cargo build --release` for non-dynamic
+builds; do not distribute a dynamically linked development build.
+
+The smaller explicit Bevy feature set also avoids optional functionality not currently used by the
+game, including glTF scene loading, gamepad support, UI widgets, and system-information diagnostics.
+Re-enable a feature only when the code actually needs it, and regenerate `Cargo.lock` through Cargo
+rather than editing dependency entries by hand.
+
+The first Bevy build still downloads and compiles the selected dependency graph; dynamic linking
+improves subsequent iteration but does not make the initial compile free. Use incremental builds and
+avoid unnecessary clean builds on constrained machines.
 
 ## Branch and pull request workflow
 
