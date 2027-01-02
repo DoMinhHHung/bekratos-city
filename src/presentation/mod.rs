@@ -12,6 +12,10 @@ mod facility_visual;
 mod road_mesh;
 pub(crate) mod service_overlay;
 
+pub(crate) fn invalidate_projection_caches_after_load(world: &mut bevy::prelude::World) {
+    road_mesh::invalidate_after_load(world);
+}
+
 /// Registers all rendering and visual projection plugins.
 pub struct PresentationPlugin;
 

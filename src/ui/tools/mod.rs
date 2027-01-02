@@ -583,10 +583,23 @@ fn is_pointer_over_ui(hovered_ui: &Query<&Hovered, With<Node>>) -> bool {
 
 fn cancel_in_progress_action(state: &mut RoadToolState) {
     state.start = None;
+    state.cursor = None;
     state.preview = None;
     state.zone_drag_start = None;
     state.zone_preview = None;
     state.facility_preview = None;
+    state.latest_zone_command_id = None;
+    state.latest_zone_result = None;
+    state.latest_facility_command_id = None;
+    state.latest_facility_result = None;
+    state.latest_command_id = None;
+    state.latest_result = None;
+}
+
+pub(crate) fn cancel_interaction_after_load(world: &mut World) {
+    if let Some(mut state) = world.get_resource_mut::<RoadToolState>() {
+        cancel_in_progress_action(&mut state);
+    }
 }
 
 fn update_build_preview(

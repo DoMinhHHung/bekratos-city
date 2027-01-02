@@ -42,3 +42,6 @@ Desktop.ini
 # Temporary files
 *.tmp
 *.bak
+
+# Local quicksave files
+/saves/
