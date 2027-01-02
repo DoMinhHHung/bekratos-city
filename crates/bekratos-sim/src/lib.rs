@@ -11,6 +11,7 @@ pub mod building;
 pub mod citizen;
 pub mod economy;
 pub mod facility;
+pub mod persistence;
 pub mod road;
 pub mod schedule;
 pub mod service;
