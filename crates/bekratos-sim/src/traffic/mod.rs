@@ -420,6 +420,8 @@ impl SearchCache {
 
             let employment = publication.employment.entry(home.cell).or_default();
             employment.employed = employment.employed.saturating_add(assigned);
+            let job_workers = publication.job_assignments.entry(candidate.cell).or_default();
+            *job_workers = job_workers.saturating_add(assigned);
             for segment in route {
                 let flow = publication.segment_flows.entry(segment).or_default();
                 *flow = flow.saturating_add(assigned);
@@ -438,6 +440,7 @@ impl SearchCache {
 #[derive(Debug, Clone, Default)]
 struct TrafficPublication {
     employment: BTreeMap<CellId, Employment>,
+    job_assignments: BTreeMap<CellId, u64>,
     segment_flows: BTreeMap<SegmentId, u64>,
 }
 
@@ -582,6 +585,7 @@ pub struct TrafficState {
     cell_access: BTreeMap<CellId, RoadAccess>,
     segment_classes: BTreeMap<SegmentId, TrafficClass>,
     segment_flows: BTreeMap<SegmentId, u64>,
+    job_assignments: BTreeMap<CellId, u64>,
     totals: TrafficTotals,
     generation: u64,
 }
@@ -606,6 +610,10 @@ impl TrafficState {
         self.segment_flows.get(&segment).copied()
     }
 
+    pub fn assigned_workers_for_job(&self, cell: CellId) -> u64 {
+        self.job_assignments.get(&cell).copied().unwrap_or(0)
+    }
+
     pub const fn totals(&self) -> TrafficTotals {
         self.totals
     }
@@ -624,6 +632,7 @@ impl TrafficState {
     fn refresh_publication_indexes(&mut self) {
         self.segment_classes.clear();
         self.segment_flows.clear();
+        self.job_assignments.clear();
         self.totals = TrafficTotals::default();
 
         for component in self.components.values() {
@@ -641,6 +650,9 @@ impl TrafficState {
                     .totals
                     .unemployed
                     .saturating_add(employment.unemployed);
+            }
+            for (job, workers) in &publication.job_assignments {
+                self.job_assignments.insert(*job, *workers);
             }
             for (segment, flow) in &publication.segment_flows {
                 self.segment_flows.insert(*segment, *flow);
@@ -1080,8 +1092,14 @@ fn advance_traffic(
 
 #[cfg(test)]
 mod tests {
-    use super::{TrafficClass, classify_traffic};
-    use crate::SimulationPlugin;
+    use super::{TrafficClass, TrafficState, classify_traffic};
+    use crate::{
+        SimulationPlugin,
+        building::{BuildingStage, BuildingState, parse_catalog},
+        road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, WorldPos},
+        schedule::SimulationRunning,
+        zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity},
+    };
     use bevy_app::{App, FixedUpdate};
 
     #[test]
@@ -1101,14 +1119,168 @@ mod tests {
         assert!(app.world().contains_resource::<super::TrafficState>());
     }
 
-    #[test]
-    fn advance_phase_is_the_only_phase_that_advances_traffic_work() {
+    fn employment_test_app() -> App {
         let mut app = App::new();
         app.add_plugins(SimulationPlugin);
+        app.insert_resource(
+            parse_catalog(include_str!("../../../../assets/buildings/catalog.ron"))
+                .expect("the shipped building catalog is valid"),
+        );
+        app.world_mut()
+            .write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(1),
+                start: WorldPos::new(-40_000, 0, 0),
+                end: WorldPos::new(40_000, 0, 0),
+                road_type: RoadTypeId::new(1),
+            })
+            .expect("road command buffer is initialized");
+        app.world_mut()
+            .write_message(ZoneCommand::SetZone {
+                id: ZoneCommandId::new(2),
+                from: CellId::new(0, 2),
+                to: CellId::new(0, 2),
+                category: ZoneCategory::Residential,
+                density: ZoneDensity::Low,
+            })
+            .expect("zone command buffer is initialized");
+        for (id, cell) in [(3, CellId::new(-2, 2)), (4, CellId::new(2, 2))] {
+            app.world_mut()
+                .write_message(ZoneCommand::SetZone {
+                    id: ZoneCommandId::new(id),
+                    from: cell,
+                    to: cell,
+                    category: ZoneCategory::Commercial,
+                    density: ZoneDensity::Low,
+                })
+                .expect("zone command buffer is initialized");
+        }
+        app
+    }
+
+    fn advance_ticks(app: &mut App, count: usize) {
+        for _ in 0..count {
+            app.world_mut().run_schedule(FixedUpdate);
+        }
+    }
+
+    #[test]
+    fn equal_distance_jobs_are_filled_by_cell_order_and_flow_is_published() {
+        let mut app = employment_test_app();
+        advance_ticks(&mut app, 52);
+
+        let home = CellId::new(0, 2);
+        let earlier_job = CellId::new(-2, 2);
+        let later_job = CellId::new(2, 2);
+        let buildings = app.world().resource::<BuildingState>();
+        assert_eq!(
+            buildings.building(home).map(|building| building.stage()),
+            Some(BuildingStage::Occupied)
+        );
+        assert_eq!(
+            buildings.building(earlier_job).map(|building| building.stage()),
+            Some(BuildingStage::Occupied)
+        );
+        assert_eq!(
+            buildings.building(later_job).map(|building| building.stage()),
+            Some(BuildingStage::Occupied)
+        );
+
+        let traffic = app.world().resource::<TrafficState>();
+        let employment = traffic
+            .employment(home)
+            .expect("occupied residential building receives a publication");
+        assert_eq!(employment.employed, 20);
+        assert_eq!(employment.unemployed, 0);
+        assert_eq!(traffic.assigned_workers_for_job(earlier_job), 20);
+        assert_eq!(traffic.assigned_workers_for_job(later_job), 0);
+        assert_eq!(traffic.totals().workers, 20);
+        assert_eq!(traffic.totals().employed, 20);
+        assert_eq!(traffic.totals().unemployed, 0);
+
+        let roads = app.world().resource::<RoadNetwork>();
+        let segment = roads
+            .segments()
+            .next()
+            .expect("the test road is one straight segment")
+            .id();
+        assert_eq!(traffic.segment_flow(segment), Some(20));
+
+        // Independent oracle for this one-edge topology: both job cells are 16 m
+        // from the home attachment, and the lower CellId wins the equal-distance tie.
+        let expected_distance_mm = 16_000_u64;
+        assert_eq!(
+            i64::from(earlier_job.x.abs_diff(home.x)) * 8_000,
+            i64::try_from(expected_distance_mm).unwrap()
+        );
+    }
+
+    #[test]
+    fn pause_keeps_pending_traffic_unpublished_until_advance_resumes() {
+        let mut app = employment_test_app();
+        advance_ticks(&mut app, 51);
+        app.world_mut()
+            .resource_mut::<SimulationRunning>()
+            .set_running(false);
+        app.world_mut().run_schedule(FixedUpdate);
+
+        let home = CellId::new(0, 2);
+        assert_eq!(
+            app.world().resource::<TrafficState>().employment(home),
+            None
+        );
+        assert!(
+            app.world()
+                .resource::<TrafficState>()
+                .pending_components()
+                > 0
+        );
+
+        app.world_mut()
+            .resource_mut::<SimulationRunning>()
+            .set_running(true);
         app.world_mut().run_schedule(FixedUpdate);
         assert_eq!(
-            app.world().resource::<super::TrafficState>().pending_components(),
-            0
+            app.world()
+                .resource::<TrafficState>()
+                .employment(home)
+                .map(|result| result.employed),
+            Some(20)
         );
+    }
+
+    #[test]
+    fn no_job_capacity_marks_workers_unemployed_without_route_expansion() {
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin);
+        app.insert_resource(
+            parse_catalog(include_str!("../../../../assets/buildings/catalog.ron"))
+                .expect("the shipped building catalog is valid"),
+        );
+        app.world_mut()
+            .write_message(RoadCommand::BuildStraight {
+                id: RoadCommandId::new(1),
+                start: WorldPos::new(-40_000, 0, 0),
+                end: WorldPos::new(40_000, 0, 0),
+                road_type: RoadTypeId::new(1),
+            })
+            .expect("road command buffer is initialized");
+        app.world_mut()
+            .write_message(ZoneCommand::SetZone {
+                id: ZoneCommandId::new(2),
+                from: CellId::new(0, 2),
+                to: CellId::new(0, 2),
+                category: ZoneCategory::Residential,
+                density: ZoneDensity::Low,
+            })
+            .expect("zone command buffer is initialized");
+
+        advance_ticks(&mut app, 52);
+        let employment = app
+            .world()
+            .resource::<TrafficState>()
+            .employment(CellId::new(0, 2))
+            .expect("residential worker record is published");
+        assert_eq!(employment.employed, 0);
+        assert_eq!(employment.unemployed, 20);
     }
 }

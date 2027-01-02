@@ -433,5 +433,9 @@ mod tests {
             service_overlay_color(ServiceOverlayMode::Off, None, None),
             None
         );
+        assert_eq!(
+            service_overlay_color(ServiceOverlayMode::Traffic, None, None),
+            None
+        );
     }
 }
