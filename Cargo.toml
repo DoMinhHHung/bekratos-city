@@ -13,7 +13,17 @@ members = ["crates/bekratos-sim"]
 resolver = "3"
 
 [dependencies]
-bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui"] }
+bevy = { version = "0.20.1", default-features = false, features = [
+    # Only what the game uses today, to keep builds light. Add a feature back when needed,
+    # e.g. "bevy_gltf" for 3D models, "bevy_gilrs" for gamepads, "bevy_ui_widgets" for widgets.
+    # App + platform (no gamepad, clipboard, custom cursor, sysinfo)
+    "default_app", "std", "multi_threaded", "bevy_winit", "default_font",
+    "x11", "wayland", "webgl2",
+    # 3D rendering (no glTF, scenes, post-processing, FXAA/SMAA/TAA plugins)
+    "3d_api", "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_gizmos_render",
+    # UI + UI picking (no mesh/sprite picking, no widgets)
+    "ui_api", "ui_bevy_render", "bevy_picking", "ui_picking",
+] }
 bekratos-sim = { path = "crates/bekratos-sim" }
 
 [lints.rust]
@@ -24,9 +34,13 @@ all = { level = "warn", priority = -1 }
 
 [profile.dev]
 opt-level = 1
+# Backtraces keep file:line. Full debug info made linking use several GB of RAM.
+# For step-by-step debugging with variable inspection, temporarily set this to true.
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 [profile.release]
 codegen-units = 1
