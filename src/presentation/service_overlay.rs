@@ -19,6 +19,7 @@ pub(crate) enum ServiceOverlayMode {
     Off,
     Utilities,
     Services,
+    Traffic,
 }
 
 impl ServiceOverlayMode {
@@ -26,7 +27,8 @@ impl ServiceOverlayMode {
         *self = match self {
             Self::Off => Self::Utilities,
             Self::Utilities => Self::Services,
-            Self::Services => Self::Off,
+            Self::Services => Self::Traffic,
+            Self::Traffic => Self::Off,
         };
     }
 
@@ -35,6 +37,7 @@ impl ServiceOverlayMode {
             Self::Off => "Off",
             Self::Utilities => "Utilities",
             Self::Services => "Public services",
+            Self::Traffic => "Traffic",
         }
     }
 }
@@ -139,7 +142,7 @@ fn service_overlay_color(
     coverage: Option<ServiceCoverage>,
 ) -> Option<OverlayColor> {
     match mode {
-        ServiceOverlayMode::Off => None,
+        ServiceOverlayMode::Off | ServiceOverlayMode::Traffic => None,
         ServiceOverlayMode::Utilities => Some(match utility {
             Some(allocation) if allocation.fully_supplied => OverlayColor::UtilityFull,
             Some(allocation)
@@ -368,6 +371,8 @@ mod tests {
         mode.cycle();
         assert_eq!(mode, ServiceOverlayMode::Services);
         mode.cycle();
+        assert_eq!(mode, ServiceOverlayMode::Traffic);
+        mode.cycle();
         assert_eq!(mode, ServiceOverlayMode::Off);
     }
 
@@ -426,6 +431,10 @@ mod tests {
         );
         assert_eq!(
             service_overlay_color(ServiceOverlayMode::Off, None, None),
+            None
+        );
+        assert_eq!(
+            service_overlay_color(ServiceOverlayMode::Traffic, None, None),
             None
         );
     }

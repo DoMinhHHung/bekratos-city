@@ -37,6 +37,11 @@ impl NodeId {
         Self(value)
     }
 
+    #[cfg(test)]
+    pub(crate) const fn for_test(value: u64) -> Self {
+        Self(value)
+    }
+
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -48,6 +53,11 @@ pub struct SegmentId(u64);
 
 impl SegmentId {
     pub(super) const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn for_test(value: u64) -> Self {
         Self(value)
     }
 

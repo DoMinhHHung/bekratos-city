@@ -11,6 +11,7 @@ pub(crate) mod effects;
 mod facility_visual;
 mod road_mesh;
 pub(crate) mod service_overlay;
+mod traffic_overlay;
 
 /// Registers all rendering and visual projection plugins.
 pub struct PresentationPlugin;
@@ -26,6 +27,7 @@ impl Plugin for PresentationPlugin {
             effects::EffectsPlugin,
             facility_visual::FacilityVisualPlugin,
             service_overlay::ServiceOverlayPlugin,
+            traffic_overlay::TrafficOverlayPlugin,
         ));
     }
 }

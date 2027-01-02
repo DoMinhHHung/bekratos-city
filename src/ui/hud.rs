@@ -4,8 +4,9 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
 use crate::{
-    core::time::GameSpeed, presentation::service_overlay::ServiceOverlayMode,
-    simulation::schedule::SimulationRunning,
+    core::time::GameSpeed,
+    presentation::service_overlay::ServiceOverlayMode,
+    simulation::{schedule::SimulationRunning, traffic::TrafficState},
 };
 
 use super::tools::RoadToolState;
@@ -28,9 +29,16 @@ fn spawn_road_hud(
     running: Res<SimulationRunning>,
     speed: Res<GameSpeed>,
     overlay: Res<ServiceOverlayMode>,
+    traffic: Res<TrafficState>,
 ) {
     commands.spawn((
-        Text::new(hud_text(&state, &running, *speed, *overlay)),
+        Text::new(hud_text(
+            &state,
+            &running,
+            *speed,
+            *overlay,
+            traffic.totals(),
+        )),
         TextFont {
             font_size: FontSize::Px(14.0),
             ..default()
@@ -54,9 +62,10 @@ fn update_road_hud(
     running: Res<SimulationRunning>,
     speed: Res<GameSpeed>,
     overlay: Res<ServiceOverlayMode>,
+    traffic: Res<TrafficState>,
     mut labels: Query<&mut Text, With<RoadHud>>,
 ) {
-    let content = hud_text(&state, &running, *speed, *overlay);
+    let content = hud_text(&state, &running, *speed, *overlay, traffic.totals());
     for mut label in &mut labels {
         if label.0 != content {
             label.0.clone_from(&content);
@@ -69,9 +78,10 @@ fn hud_text(
     running: &SimulationRunning,
     speed: GameSpeed,
     overlay: ServiceOverlayMode,
+    traffic: crate::simulation::traffic::TrafficTotals,
 ) -> String {
     format!(
-        "{}\nSimulation: {} | speed: {}x | overlay: {}\nSpace pause/resume | [ ] speed | 3/4/5 zone | 6 clear | 7 facility | Tab type | 8 remove | O overlay | V density",
+        "{}\nSimulation: {} | speed: {}x | overlay: {}\nWorkers: employed {} | unemployed {}\nSpace pause/resume | [ ] speed | 3/4/5 zone | 6 clear | 7 facility | Tab type | 8 remove | O overlay | V density",
         state.hud_text(),
         if running.is_running() {
             "Running"
@@ -80,5 +90,7 @@ fn hud_text(
         },
         speed.multiplier(),
         overlay.label(),
+        traffic.employed,
+        traffic.unemployed,
     )
 }
