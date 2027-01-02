@@ -20,7 +20,7 @@ pub const TRAFFIC_HOME_BUDGET_PER_TICK: usize = 64;
 pub const TRAFFIC_NODE_EXPANSION_BUDGET_PER_TICK: usize = 16_384;
 pub const TRAFFIC_SEGMENT_CAPACITY: u64 = 200;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TrafficClass {
     Free,
     Busy,
@@ -108,7 +108,7 @@ struct JobEndpoint {
     at_start: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 enum CandidateRoute {
     Direct,
     Via { node: NodeId, at_start: bool },

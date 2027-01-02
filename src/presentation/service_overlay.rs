@@ -371,6 +371,8 @@ mod tests {
         mode.cycle();
         assert_eq!(mode, ServiceOverlayMode::Services);
         mode.cycle();
+        assert_eq!(mode, ServiceOverlayMode::Traffic);
+        mode.cycle();
         assert_eq!(mode, ServiceOverlayMode::Off);
     }
 

@@ -28,9 +28,10 @@ fn spawn_road_hud(
     running: Res<SimulationRunning>,
     speed: Res<GameSpeed>,
     overlay: Res<ServiceOverlayMode>,
+    traffic: Res<TrafficState>,
 ) {
     commands.spawn((
-        Text::new(hud_text(&state, &running, *speed, *overlay)),
+        Text::new(hud_text(&state, &running, *speed, *overlay, traffic.totals())),
         TextFont {
             font_size: FontSize::Px(14.0),
             ..default()

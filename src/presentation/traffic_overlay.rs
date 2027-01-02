@@ -29,9 +29,6 @@ struct TrafficOverlayIndex {
     was_active: bool,
 }
 
-#[derive(Component)]
-struct TrafficSegmentOverlay(SegmentId);
-
 pub(crate) struct TrafficOverlayPlugin;
 
 impl Plugin for TrafficOverlayPlugin {
@@ -175,7 +172,6 @@ fn sync_traffic_overlay(
                             Mesh3d(assets.mesh.clone()),
                             MeshMaterial3d(assets.materials[&class].clone()),
                             transform,
-                            TrafficSegmentOverlay(segment.id()),
                         ))
                         .id();
                     index.segments.insert(segment.id(), (entity, class));
