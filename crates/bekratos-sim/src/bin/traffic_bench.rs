@@ -13,14 +13,14 @@ use std::{
 use bevy_app::{App, FixedUpdate};
 use bekratos_sim::{
     SimulationPlugin,
-    building::{BuildingCatalog, BuildingStage, BuildingState, parse_catalog},
+    building::{BuildingStage, BuildingState, parse_catalog},
     facility::{
-        FacilityCatalog, FacilityState, build_road_access_index, parse_facility_catalog,
+        FacilityCatalog, build_road_access_index, parse_facility_catalog,
         road_access_with_index,
     },
     road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, WorldPos},
     traffic::TrafficState,
-    zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity, ZoningState},
+    zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity},
 };
 
 const ROAD_SEGMENTS: usize = 5_000;
@@ -84,7 +84,6 @@ impl JobLayout {
 struct RoadEdge {
     row: usize,
     column: usize,
-    segment_id: u64,
 }
 
 fn main() -> Result<(), String> {
@@ -112,7 +111,7 @@ fn prepare_scenario(layout: JobLayout) -> Result<App, String> {
     let building_catalog =
         parse_catalog(BENCHMARK_BUILDINGS).map_err(|error| error.to_string())?;
     let facility_catalog = parse_facility_catalog(include_str!(
-        "../../../assets/services/facilities.ron"
+        "../../../../assets/services/facilities.ron"
     ))
     .map_err(|error| error.to_string())?;
     facility_catalog
@@ -237,7 +236,7 @@ fn queue_linear_road_chain(app: &mut App) -> Result<Vec<RoadEdge>, String> {
         };
         let z = row as i64 * ROW_SPACING_MM;
 
-        for step in 0..row_segments {
+        for _ in 0..row_segments {
             let next_x = if row % 2 == 0 {
                 x + TILE_SIZE_MM
             } else {
@@ -255,11 +254,9 @@ fn queue_linear_road_chain(app: &mut App) -> Result<Vec<RoadEdge>, String> {
             edges.push(RoadEdge {
                 row,
                 column,
-                segment_id: command_id,
             });
             command_id = command_id.saturating_add(1);
             x = next_x;
-            let _ = step;
         }
 
         if row + 1 < ROW_COUNT {
@@ -275,7 +272,6 @@ fn queue_linear_road_chain(app: &mut App) -> Result<Vec<RoadEdge>, String> {
             edges.push(RoadEdge {
                 row,
                 column: (x / TILE_SIZE_MM) as usize,
-                segment_id: command_id,
             });
             command_id = command_id.saturating_add(1);
         }
@@ -303,14 +299,14 @@ fn frontage_cells(edges: &[RoadEdge]) -> (Vec<CellId>, Vec<CellId>) {
 
         if edge.column >= 3 && edge.column <= row_segments - 4 {
             home_cells.push(CellId::new(
-                edge.column as i32,
-                (edge.row * 6 + 2) as i32,
+                edge.column as i64,
+                (edge.row * 6 + 2) as i64,
             ));
         }
         if edge.column >= 3 && edge.column <= row_segments - 5 {
             job_cells.push(CellId::new(
-                (edge.column + 1) as i32,
-                (edge.row * 6) as i32 - 2,
+                (edge.column + 1) as i64,
+                (edge.row * 6) as i64 - 2,
             ));
         }
     }
