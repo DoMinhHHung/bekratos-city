@@ -10,7 +10,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bevy_app::{App, FixedUpdate};
 use bekratos_sim::{
     SimulationPlugin,
     building::{BuildingStage, BuildingState, parse_catalog},
@@ -19,6 +18,7 @@ use bekratos_sim::{
     traffic::TrafficState,
     zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity, ZoningState},
 };
+use bevy_app::{App, FixedUpdate};
 
 const ROAD_SEGMENTS: usize = 5_000;
 const RESIDENTIAL_HOMES: usize = 5_000;
@@ -120,12 +120,10 @@ fn main() -> Result<(), String> {
 }
 
 fn prepare_scenario(layout: JobLayout) -> Result<App, String> {
-    let building_catalog =
-        parse_catalog(BENCHMARK_BUILDINGS).map_err(|error| error.to_string())?;
-    let facility_catalog = parse_facility_catalog(include_str!(
-        "../../../../assets/services/facilities.ron"
-    ))
-    .map_err(|error| error.to_string())?;
+    let building_catalog = parse_catalog(BENCHMARK_BUILDINGS).map_err(|error| error.to_string())?;
+    let facility_catalog =
+        parse_facility_catalog(include_str!("../../../../assets/services/facilities.ron"))
+            .map_err(|error| error.to_string())?;
     facility_catalog
         .validate_for_buildings(&building_catalog)
         .map_err(|error| error.to_string())?;
@@ -188,7 +186,9 @@ fn prepare_scenario(layout: JobLayout) -> Result<App, String> {
                 category: ZoneCategory::Residential,
                 density: ZoneDensity::Low,
             })
-            .ok_or_else(|| "could not queue residential zone: message buffer unavailable".to_owned())?;
+            .ok_or_else(|| {
+                "could not queue residential zone: message buffer unavailable".to_owned()
+            })?;
         command_id = command_id.saturating_add(1);
     }
     for (index, cell) in jobs.into_iter().enumerate() {
@@ -262,11 +262,10 @@ fn queue_linear_road_chain(app: &mut App) -> Result<Vec<RoadEdge>, String> {
                     end: WorldPos::new(next_x, 0, z),
                     road_type: RoadTypeId::new(1),
                 })
-                .ok_or_else(|| "could not queue road command: message buffer unavailable".to_owned())?;
-            edges.push(RoadEdge {
-                row,
-                column,
-            });
+                .ok_or_else(|| {
+                    "could not queue road command: message buffer unavailable".to_owned()
+                })?;
+            edges.push(RoadEdge { row, column });
             command_id = command_id.saturating_add(1);
             x = next_x;
         }
@@ -280,7 +279,9 @@ fn queue_linear_road_chain(app: &mut App) -> Result<Vec<RoadEdge>, String> {
                     end: WorldPos::new(x, 0, next_z),
                     road_type: RoadTypeId::new(1),
                 })
-                .ok_or_else(|| "could not queue connector road: message buffer unavailable".to_owned())?;
+                .ok_or_else(|| {
+                    "could not queue connector road: message buffer unavailable".to_owned()
+                })?;
             edges.push(RoadEdge {
                 row,
                 column: (x / TILE_SIZE_MM) as usize,
@@ -310,10 +311,7 @@ fn frontage_cells(edges: &[RoadEdge]) -> (Vec<CellId>, Vec<CellId>) {
         };
 
         if edge.column >= 3 && edge.column <= row_segments - 4 {
-            home_cells.push(CellId::new(
-                edge.column as i64,
-                (edge.row * 6 + 2) as i64,
-            ));
+            home_cells.push(CellId::new(edge.column as i64, (edge.row * 6 + 2) as i64));
         }
         if edge.column >= 3 && edge.column <= row_segments - 5 {
             job_cells.push(CellId::new(

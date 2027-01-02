@@ -1423,14 +1423,12 @@ mod tests {
     #[test]
     fn home_budget_is_64_across_component_boundaries() {
         let mut state = TrafficState::default();
-        state.components.insert(
-            NodeId::for_test(1),
-            pending_unemployed_component(1, 0),
-        );
-        state.components.insert(
-            NodeId::for_test(2),
-            pending_unemployed_component(2, 100),
-        );
+        state
+            .components
+            .insert(NodeId::for_test(1), pending_unemployed_component(1, 0));
+        state
+            .components
+            .insert(NodeId::for_test(2), pending_unemployed_component(2, 100));
         state.topology = Some(TrafficTopology {
             revision: 0,
             node_components: BTreeMap::new(),
@@ -1455,5 +1453,4 @@ mod tests {
         assert_eq!(traffic.totals().workers, 80 * 20);
         assert_eq!(traffic.totals().unemployed, 80 * 20);
     }
-
 }
