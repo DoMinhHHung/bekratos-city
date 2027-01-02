@@ -23,6 +23,10 @@ pub struct SimulationRunning {
 }
 
 impl SimulationRunning {
+    pub(crate) const fn from_running(running: bool) -> Self {
+        Self { running }
+    }
+
     pub const fn is_running(&self) -> bool {
         self.running
     }
@@ -45,6 +49,10 @@ pub struct SimulationClock {
 }
 
 impl SimulationClock {
+    pub(crate) const fn from_tick(tick: u64) -> Self {
+        Self { tick }
+    }
+
     pub const fn tick(&self) -> u64 {
         self.tick
     }

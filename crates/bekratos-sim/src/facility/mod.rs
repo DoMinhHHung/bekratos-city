@@ -7,7 +7,7 @@ use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::message::{Message, MessageReader, MessageWriter, Messages};
 use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     road::{RoadNetwork, SegmentId, WorldPos},
@@ -230,12 +230,86 @@ impl Facility {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PersistedFacility {
+    cell: CellId,
+    definition_id: String,
+}
+
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
 pub struct FacilityState {
     facilities: BTreeMap<CellId, Facility>,
 }
 
 impl FacilityState {
+    pub(crate) fn persistence_snapshot(&self) -> Vec<PersistedFacility> {
+        self.facilities
+            .iter()
+            .map(|(cell, facility)| PersistedFacility {
+                cell: *cell,
+                definition_id: facility.definition_id.clone(),
+            })
+            .collect()
+    }
+
+    pub(crate) fn from_persistence_snapshot(
+        records: Vec<PersistedFacility>,
+        roads: &RoadNetwork,
+        zones: &ZoningState,
+        buildings: &crate::building::BuildingState,
+        catalog: &FacilityCatalog,
+    ) -> Result<Self, String> {
+        let mut state = Self::default();
+        let mut cells = Vec::with_capacity(records.len());
+        for record in &records {
+            if !record.cell.is_within_world_bounds() {
+                return Err(format!(
+                    "facility cell ({}, {}) is outside world bounds",
+                    record.cell.x, record.cell.z
+                ));
+            }
+            if catalog.definition(&record.definition_id).is_none() {
+                return Err(format!(
+                    "unknown facility definition '{}'",
+                    record.definition_id
+                ));
+            }
+            if zones.zone(record.cell).is_some() || buildings.building(record.cell).is_some() {
+                return Err(format!(
+                    "facility cell ({}, {}) conflicts with a zone or building",
+                    record.cell.x, record.cell.z
+                ));
+            }
+            cells.push(record.cell);
+        }
+        let zoneable = zoneable_subset(&cells, roads);
+        if zoneable.len() != records.len() {
+            return Err(
+                "one or more saved facilities violate M3 road-frontage or clearance rules"
+                    .to_owned(),
+            );
+        }
+        for record in records {
+            if state
+                .facilities
+                .insert(
+                    record.cell,
+                    Facility {
+                        definition_id: record.definition_id,
+                    },
+                )
+                .is_some()
+            {
+                return Err(format!(
+                    "duplicate facility cell ({}, {})",
+                    record.cell.x, record.cell.z
+                ));
+            }
+        }
+        Ok(state)
+    }
+
     pub fn facilities(&self) -> &BTreeMap<CellId, Facility> {
         &self.facilities
     }

@@ -32,6 +32,12 @@ struct SegmentVisual(SegmentId);
 #[derive(Component, Clone, Copy)]
 struct NodeVisual(NodeId);
 
+pub(crate) fn invalidate_after_load(world: &mut World) {
+    if let Some(mut index) = world.get_resource_mut::<RoadMeshIndex>() {
+        index.last_revision = None;
+    }
+}
+
 pub(super) struct RoadMeshPlugin;
 
 impl Plugin for RoadMeshPlugin {

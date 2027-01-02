@@ -6,7 +6,7 @@ use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     schedule::{SimulationClock, SimulationSet},
@@ -219,6 +219,23 @@ impl Building {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+enum PersistedBuildingStage {
+    Constructing { completes_at: u64 },
+    Occupied,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PersistedBuilding {
+    cell: CellId,
+    definition_id: String,
+    level: u32,
+    stage: PersistedBuildingStage,
+    pending_event_tick: Option<u64>,
+}
+
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
 pub struct BuildingState {
     buildings: BTreeMap<CellId, Building>,
@@ -228,6 +245,112 @@ pub struct BuildingState {
 }
 
 impl BuildingState {
+    pub(crate) fn persistence_snapshot(&self) -> Vec<PersistedBuilding> {
+        self.buildings
+            .iter()
+            .map(|(cell, building)| PersistedBuilding {
+                cell: *cell,
+                definition_id: building.definition.id.clone(),
+                level: building.definition.level,
+                stage: match building.stage {
+                    BuildingStage::Constructing { completes_at } => {
+                        PersistedBuildingStage::Constructing { completes_at }
+                    }
+                    BuildingStage::Occupied => PersistedBuildingStage::Occupied,
+                },
+                pending_event_tick: self.pending_by_cell.get(cell).copied(),
+            })
+            .collect()
+    }
+
+    pub(crate) fn from_persistence_snapshot(
+        records: Vec<PersistedBuilding>,
+        zones: &ZoningState,
+        catalog: &BuildingCatalog,
+        current_tick: u64,
+    ) -> Result<Self, String> {
+        let mut state = Self::default();
+        for record in records {
+            if !record.cell.is_within_world_bounds() {
+                return Err(format!(
+                    "building cell ({}, {}) is outside world bounds",
+                    record.cell.x, record.cell.z
+                ));
+            }
+            let zone = zones.zone(record.cell).ok_or_else(|| {
+                format!(
+                    "building at ({}, {}) has no matching zone",
+                    record.cell.x, record.cell.z
+                )
+            })?;
+            let definition = catalog
+                .entries()
+                .iter()
+                .find(|definition| definition.id == record.definition_id)
+                .cloned()
+                .ok_or_else(|| format!("unknown building definition '{}'", record.definition_id))?;
+            if definition.level != record.level
+                || definition.category != zone.category
+                || definition.density != zone.density
+            {
+                return Err(format!(
+                    "building '{}' does not match its saved level and zone",
+                    record.definition_id
+                ));
+            }
+
+            let stage = match record.stage {
+                PersistedBuildingStage::Constructing { completes_at } => {
+                    if record.pending_event_tick != Some(completes_at)
+                        || completes_at <= current_tick
+                    {
+                        return Err(format!(
+                            "constructing building '{}' has an invalid completion event",
+                            record.definition_id
+                        ));
+                    }
+                    BuildingStage::Constructing { completes_at }
+                }
+                PersistedBuildingStage::Occupied => {
+                    match (definition.upgrade_after_ticks, record.pending_event_tick) {
+                        (Some(_), Some(event_tick)) if event_tick > current_tick => {}
+                        (None, None) => {}
+                        _ => {
+                            return Err(format!(
+                                "occupied building '{}' has an invalid upgrade event",
+                                record.definition_id
+                            ));
+                        }
+                    }
+                    BuildingStage::Occupied
+                }
+            };
+
+            let cell = record.cell;
+            if state
+                .buildings
+                .insert(cell, Building { definition, stage })
+                .is_some()
+            {
+                return Err(format!("duplicate building cell ({}, {})", cell.x, cell.z));
+            }
+            if let Some(event_tick) = record.pending_event_tick
+                && (!state.pending_events.insert((event_tick, cell))
+                    || state.pending_by_cell.insert(cell, event_tick).is_some())
+            {
+                return Err("building pending events contain duplicates".to_owned());
+            }
+        }
+
+        state.empty_zoned_cells = zones
+            .zones()
+            .keys()
+            .filter(|cell| !state.buildings.contains_key(cell))
+            .copied()
+            .collect();
+        Ok(state)
+    }
+
     pub fn buildings(&self) -> &BTreeMap<CellId, Building> {
         &self.buildings
     }

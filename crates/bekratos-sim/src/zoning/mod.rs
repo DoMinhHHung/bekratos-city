@@ -6,7 +6,7 @@ use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::message::{Message, MessageReader, MessageWriter, Messages};
 use bevy_ecs::prelude::{Res, ResMut, Resource};
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::building::BuildingState;
 use crate::facility::FacilityState;
@@ -19,7 +19,8 @@ pub const ZONE_FRONTAGE_RADIUS_MM: i64 = 24_000;
 pub const MAX_ZONE_COMMAND_CELLS: u64 = 1_024;
 const CANDIDATE_PADDING_MM: i64 = ZONE_FRONTAGE_RADIUS_MM + CELL_SIZE_MM / 2;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CellId {
     pub x: i64,
     pub z: i64,
@@ -61,7 +62,7 @@ impl CellId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ZoneCategory {
     Residential,
@@ -69,14 +70,15 @@ pub enum ZoneCategory {
     Industrial,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ZoneDensity {
     Low,
     High,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Zone {
     pub category: ZoneCategory,
     pub density: ZoneDensity,
@@ -149,6 +151,59 @@ pub struct ZoningState {
 }
 
 impl ZoningState {
+    pub(crate) fn persistence_snapshot(&self) -> Vec<(CellId, Zone)> {
+        self.zones
+            .iter()
+            .map(|(cell, zone)| (*cell, *zone))
+            .collect()
+    }
+
+    pub(crate) fn from_persistence_snapshot(
+        records: Vec<(CellId, Zone)>,
+        roads: &RoadNetwork,
+    ) -> Result<Self, String> {
+        let mut zones = BTreeMap::new();
+        for (cell, zone) in records {
+            if !cell.is_within_world_bounds() {
+                return Err(format!(
+                    "zone cell ({}, {}) is outside world bounds",
+                    cell.x, cell.z
+                ));
+            }
+            if zones.insert(cell, zone).is_some() {
+                return Err(format!("duplicate zone cell ({}, {})", cell.x, cell.z));
+            }
+        }
+        let cells = zones.keys().copied().collect::<Vec<_>>();
+        let valid = zoneable_subset(&cells, roads);
+        if valid.len() != zones.len() {
+            return Err(
+                "one or more saved zones violate road frontage or clearance rules".to_owned(),
+            );
+        }
+
+        let segment_snapshot = roads
+            .segments()
+            .map(|segment| {
+                let start = roads
+                    .node(segment.start_node())
+                    .expect("road segment start node must exist")
+                    .position();
+                let end = roads
+                    .node(segment.end_node())
+                    .expect("road segment end node must exist")
+                    .position();
+                (segment.id(), (start, end))
+            })
+            .collect();
+
+        Ok(Self {
+            zones,
+            segment_snapshot,
+            synced_revision: Some(roads.revision()),
+        })
+    }
+
     pub fn zones(&self) -> &BTreeMap<CellId, Zone> {
         &self.zones
     }
