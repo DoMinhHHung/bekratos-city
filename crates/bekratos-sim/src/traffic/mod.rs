@@ -1115,11 +1115,18 @@ fn advance_traffic(
 
 #[cfg(test)]
 mod tests {
-    use super::{TrafficClass, TrafficState, classify_traffic};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::{
+        AccessKey, ComponentCalculation, ComponentState, Edge, Home, Job, JobEndpoint,
+        RoadComponent, SearchCache, TrafficClass, TrafficPublication, TrafficState,
+        TrafficTopology, advance_traffic, classify_traffic,
+    };
     use crate::{
         SimulationPlugin,
         building::{BuildingStage, BuildingState, parse_catalog},
-        road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, WorldPos},
+        facility::RoadAccess,
+        road::{NodeId, RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, SegmentId, WorldPos},
         schedule::SimulationRunning,
         zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity},
     };
@@ -1302,4 +1309,151 @@ mod tests {
         assert_eq!(employment.employed, 0);
         assert_eq!(employment.unemployed, 20);
     }
+    #[test]
+    fn equal_cost_routes_choose_the_smallest_segment_id_sequence() {
+        let node = |id| NodeId::new(id);
+        let segment = |id| SegmentId::new(id);
+        let mut graph = RoadComponent::default();
+        for (from, to, segment_id, length_mm) in [
+            (1, 2, 20, 100),
+            (2, 4, 21, 100),
+            (1, 3, 10, 100),
+            (3, 4, 11, 100),
+            (4, 5, 30, 10),
+        ] {
+            graph.adjacency.entry(node(from)).or_default().push(Edge {
+                to: node(to),
+                segment: segment(segment_id),
+                length_mm,
+            });
+            graph.adjacency.entry(node(to)).or_default().push(Edge {
+                to: node(from),
+                segment: segment(segment_id),
+                length_mm,
+            });
+            graph.segments.insert(segment(segment_id));
+        }
+        for edges in graph.adjacency.values_mut() {
+            edges.sort_by_key(|edge| (edge.segment, edge.to));
+        }
+
+        let source = RoadAccess {
+            segment_id: segment(1),
+            start_node: node(1),
+            end_node: node(6),
+            length_mm: 10,
+            offset_mm: 0,
+        };
+        let job_cell = CellId::new(4, 4);
+        let job_access = RoadAccess {
+            segment_id: segment(30),
+            start_node: node(4),
+            end_node: node(5),
+            length_mm: 10,
+            offset_mm: 0,
+        };
+        let jobs = vec![Job {
+            cell: job_cell,
+            capacity: 10,
+            access: job_access,
+        }];
+        let endpoints = BTreeMap::from([(
+            node(4),
+            vec![JobEndpoint {
+                cell: job_cell,
+                access: job_access,
+                at_start: true,
+            }],
+        )]);
+        let remaining_jobs = BTreeMap::from([(job_cell, 10)]);
+        let mut cache = SearchCache::new(0, 1, source, &jobs);
+
+        let (ready, expansions) =
+            cache.advance_until_ready(&graph, &endpoints, &remaining_jobs, 10, 32);
+        assert!(ready);
+        assert!(expansions <= 32);
+        let candidate = cache
+            .candidates
+            .values()
+            .next()
+            .expect("the job endpoint is reachable");
+        assert_eq!(
+            cache.route_for_candidate(candidate),
+            Some(vec![segment(10), segment(11)])
+        );
+    }
+
+    fn pending_unemployed_component(root_id: u64, first_cell_x: i64) -> ComponentState {
+        let access = RoadAccess {
+            segment_id: SegmentId::new(root_id),
+            start_node: NodeId::new(root_id),
+            end_node: NodeId::new(root_id + 1),
+            length_mm: 10,
+            offset_mm: 0,
+        };
+        let homes = (0..40)
+            .map(|index| Home {
+                cell: CellId::new(first_cell_x + index, 0),
+                workers: 20,
+                access,
+            })
+            .collect();
+        ComponentState {
+            graph: RoadComponent::default(),
+            cells: BTreeSet::new(),
+            generation: 1,
+            pending: false,
+            dirty_again: false,
+            calculation: Some(ComponentCalculation {
+                road_revision: 0,
+                component_generation: 1,
+                homes,
+                jobs: Vec::new(),
+                jobs_by_endpoint: BTreeMap::new(),
+                job_remaining: BTreeMap::new(),
+                remaining_job_capacity: 0,
+                search_caches: BTreeMap::<AccessKey, SearchCache>::new(),
+                next_home: 0,
+                publication: TrafficPublication::default(),
+            }),
+            published: Some(TrafficPublication::default()),
+        }
+    }
+
+    #[test]
+    fn home_budget_is_64_across_component_boundaries() {
+        let mut state = TrafficState::default();
+        state.components.insert(
+            NodeId::new(1),
+            pending_unemployed_component(1, 0),
+        );
+        state.components.insert(
+            NodeId::new(2),
+            pending_unemployed_component(2, 100),
+        );
+        state.topology = Some(TrafficTopology {
+            revision: 0,
+            node_components: BTreeMap::new(),
+            segment_snapshot: BTreeMap::new(),
+            access_index: super::super::RoadAccessIndex::default(),
+            components: BTreeMap::new(),
+        });
+
+        let mut app = App::new();
+        app.add_plugins(SimulationPlugin);
+        app.insert_resource(state);
+
+        app.world_mut().run_schedule(FixedUpdate);
+        let traffic = app.world().resource::<TrafficState>();
+        assert_eq!(traffic.pending_components(), 1);
+        assert_eq!(traffic.totals().workers, 40 * 20);
+        assert_eq!(traffic.totals().unemployed, 40 * 20);
+
+        app.world_mut().run_schedule(FixedUpdate);
+        let traffic = app.world().resource::<TrafficState>();
+        assert_eq!(traffic.pending_components(), 0);
+        assert_eq!(traffic.totals().workers, 80 * 20);
+        assert_eq!(traffic.totals().unemployed, 80 * 20);
+    }
+
 }
