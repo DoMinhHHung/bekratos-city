@@ -1435,7 +1435,7 @@ mod tests {
             revision: 0,
             node_components: BTreeMap::new(),
             segment_snapshot: BTreeMap::new(),
-            access_index: super::super::RoadAccessIndex::default(),
+            access_index: super::RoadAccessIndex::default(),
             components: BTreeMap::new(),
         });
 
