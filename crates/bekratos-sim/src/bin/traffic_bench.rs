@@ -84,22 +84,37 @@ struct RoadEdge {
 }
 
 fn main() -> Result<(), String> {
+    let repetitions = std::env::args()
+        .nth(1)
+        .map(|value| {
+            value
+                .parse::<usize>()
+                .map_err(|error| format!("invalid repetition count '{value}': {error}"))
+        })
+        .transpose()?
+        .unwrap_or(5);
+    if repetitions == 0 {
+        return Err("benchmark repetitions must be greater than zero".to_owned());
+    }
+
     for layout in JobLayout::ALL {
-        let setup_started = Instant::now();
-        let mut app = prepare_scenario(layout)?;
-        let setup_elapsed = setup_started.elapsed();
-        validate_scenario(&app, layout)?;
+        for repetition in 1..=repetitions {
+            let setup_started = Instant::now();
+            let mut app = prepare_scenario(layout)?;
+            let setup_elapsed = setup_started.elapsed();
+            validate_scenario(&app, layout)?;
 
-        println!(
-            "scenario={} setup_ms={:.3} roads={} homes={} jobs={}",
-            layout.label(),
-            setup_elapsed.as_secs_f64() * 1_000.0,
-            ROAD_SEGMENTS,
-            RESIDENTIAL_HOMES,
-            layout.job_count()
-        );
+            println!(
+                "scenario={} repetition={repetition}/{repetitions} setup_ms={:.3} roads={} homes={} jobs={}",
+                layout.label(),
+                setup_elapsed.as_secs_f64() * 1_000.0,
+                ROAD_SEGMENTS,
+                RESIDENTIAL_HOMES,
+                layout.job_count()
+            );
 
-        measure_traffic(&mut app, layout)?;
+            measure_traffic(&mut app, layout, repetition)?;
+        }
     }
     Ok(())
 }
@@ -398,7 +413,7 @@ fn validate_scenario(app: &App, layout: JobLayout) -> Result<(), String> {
     Ok(())
 }
 
-fn measure_traffic(app: &mut App, layout: JobLayout) -> Result<(), String> {
+fn measure_traffic(app: &mut App, layout: JobLayout, repetition: usize) -> Result<(), String> {
     let expected_workers = (RESIDENTIAL_HOMES as u64) * HOME_WORKERS;
     let job_capacity = (layout.job_count() as u64) * JOB_CAPACITY;
     let expected_employed = expected_workers.min(job_capacity);
@@ -449,8 +464,9 @@ fn measure_traffic(app: &mut App, layout: JobLayout) -> Result<(), String> {
     }
 
     println!(
-        "scenario={} roads={} homes={} workers={} job_capacity={} employed={} unemployed={} ticks={} longest_tick_ms={:.3} full_calculation_ms={:.3} tick_under_10ms={}",
+        "scenario={} repetition={} roads={} homes={} workers={} job_capacity={} employed={} unemployed={} ticks={} longest_tick_ms={:.3} full_calculation_ms={:.3} tick_under_10ms={}",
         layout.label(),
+        repetition,
         ROAD_SEGMENTS,
         RESIDENTIAL_HOMES,
         totals.workers,
