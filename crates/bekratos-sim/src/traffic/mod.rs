@@ -873,14 +873,11 @@ fn build_topology(roads: &RoadNetwork) -> TrafficTopology {
                 segment: segment.id(),
                 length_mm,
             });
-        adjacency
-            .entry(segment.end_node())
-            .or_default()
-            .push(Edge {
-                to: segment.start_node(),
-                segment: segment.id(),
-                length_mm,
-            });
+        adjacency.entry(segment.end_node()).or_default().push(Edge {
+            to: segment.start_node(),
+            segment: segment.id(),
+            length_mm,
+        });
         segment_snapshot.insert(
             segment.id(),
             (segment.start_node(), segment.end_node(), start, end),
