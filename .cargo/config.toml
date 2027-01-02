@@ -1,0 +1,4 @@
+# `cargo dev`: run the game with Bevy dynamically linked (much lighter relinking).
+# Development only; use a normal `cargo build --release` for anything you share.
+[alias]
+dev = "run -p bekratos-city --features bevy/dynamic_linking"
