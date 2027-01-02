@@ -270,7 +270,10 @@ impl FacilityState {
                 ));
             }
             if catalog.definition(&record.definition_id).is_none() {
-                return Err(format!("unknown facility definition '{}'", record.definition_id));
+                return Err(format!(
+                    "unknown facility definition '{}'",
+                    record.definition_id
+                ));
             }
             if zones.zone(record.cell).is_some() || buildings.building(record.cell).is_some() {
                 return Err(format!(
@@ -282,7 +285,10 @@ impl FacilityState {
         }
         let zoneable = zoneable_subset(&cells, roads);
         if zoneable.len() != records.len() {
-            return Err("one or more saved facilities violate M3 road-frontage or clearance rules".to_owned());
+            return Err(
+                "one or more saved facilities violate M3 road-frontage or clearance rules"
+                    .to_owned(),
+            );
         }
         for record in records {
             if state

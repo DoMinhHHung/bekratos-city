@@ -32,7 +32,13 @@ fn spawn_road_hud(
     save_status: Res<SaveStatus>,
 ) {
     commands.spawn((
-        Text::new(hud_text(&state, &running, *speed, *overlay, save_status.message())),
+        Text::new(hud_text(
+            &state,
+            &running,
+            *speed,
+            *overlay,
+            save_status.message(),
+        )),
         TextFont {
             font_size: FontSize::Px(14.0),
             ..default()

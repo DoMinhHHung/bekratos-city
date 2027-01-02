@@ -277,9 +277,12 @@ impl BuildingState {
                     record.cell.x, record.cell.z
                 ));
             }
-            let zone = zones
-                .zone(record.cell)
-                .ok_or_else(|| format!("building at ({}, {}) has no matching zone", record.cell.x, record.cell.z))?;
+            let zone = zones.zone(record.cell).ok_or_else(|| {
+                format!(
+                    "building at ({}, {}) has no matching zone",
+                    record.cell.x, record.cell.z
+                )
+            })?;
             let definition = catalog
                 .entries()
                 .iter()
@@ -298,7 +301,9 @@ impl BuildingState {
 
             let stage = match record.stage {
                 PersistedBuildingStage::Constructing { completes_at } => {
-                    if record.pending_event_tick != Some(completes_at) || completes_at <= current_tick {
+                    if record.pending_event_tick != Some(completes_at)
+                        || completes_at <= current_tick
+                    {
                         return Err(format!(
                             "constructing building '{}' has an invalid completion event",
                             record.definition_id
@@ -327,17 +332,13 @@ impl BuildingState {
                 .insert(cell, Building { definition, stage })
                 .is_some()
             {
-                return Err(format!(
-                    "duplicate building cell ({}, {})",
-                    cell.x, cell.z
-                ));
+                return Err(format!("duplicate building cell ({}, {})", cell.x, cell.z));
             }
-            if let Some(event_tick) = record.pending_event_tick {
-                if !state.pending_events.insert((event_tick, cell))
-                    || state.pending_by_cell.insert(cell, event_tick).is_some()
-                {
-                    return Err("building pending events contain duplicates".to_owned());
-                }
+            if let Some(event_tick) = record.pending_event_tick
+                && (!state.pending_events.insert((event_tick, cell))
+                    || state.pending_by_cell.insert(cell, event_tick).is_some())
+            {
+                return Err("building pending events contain duplicates".to_owned());
             }
         }
 

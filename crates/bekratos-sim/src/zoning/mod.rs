@@ -152,7 +152,10 @@ pub struct ZoningState {
 
 impl ZoningState {
     pub(crate) fn persistence_snapshot(&self) -> Vec<(CellId, Zone)> {
-        self.zones.iter().map(|(cell, zone)| (*cell, *zone)).collect()
+        self.zones
+            .iter()
+            .map(|(cell, zone)| (*cell, *zone))
+            .collect()
     }
 
     pub(crate) fn from_persistence_snapshot(
@@ -162,7 +165,10 @@ impl ZoningState {
         let mut zones = BTreeMap::new();
         for (cell, zone) in records {
             if !cell.is_within_world_bounds() {
-                return Err(format!("zone cell ({}, {}) is outside world bounds", cell.x, cell.z));
+                return Err(format!(
+                    "zone cell ({}, {}) is outside world bounds",
+                    cell.x, cell.z
+                ));
             }
             if zones.insert(cell, zone).is_some() {
                 return Err(format!("duplicate zone cell ({}, {})", cell.x, cell.z));
@@ -171,7 +177,9 @@ impl ZoningState {
         let cells = zones.keys().copied().collect::<Vec<_>>();
         let valid = zoneable_subset(&cells, roads);
         if valid.len() != zones.len() {
-            return Err("one or more saved zones violate road frontage or clearance rules".to_owned());
+            return Err(
+                "one or more saved zones violate road frontage or clearance rules".to_owned(),
+            );
         }
 
         let segment_snapshot = roads

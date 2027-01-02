@@ -162,14 +162,15 @@ mod tests {
         facility::{FacilityState, parse_facility_catalog},
         road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, WorldPos},
         schedule::{SimulationClock, SimulationRunning},
-        zoning::{
-            CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity, ZoningState,
-        },
+        zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity, ZoningState},
     };
 
     use super::{PersistenceError, decode_candidate, encode};
 
-    fn catalogs() -> (crate::building::BuildingCatalog, crate::facility::FacilityCatalog) {
+    fn catalogs() -> (
+        crate::building::BuildingCatalog,
+        crate::facility::FacilityCatalog,
+    ) {
         (
             parse_catalog(include_str!("../../../assets/buildings/catalog.ron"))
                 .expect("the shipped building catalog is valid"),
@@ -223,8 +224,14 @@ mod tests {
 
         let loaded = decode_candidate(&encoded, &building_catalog, &facility_catalog)
             .expect("saved candidate validates");
-        let (loaded_roads, loaded_zones, loaded_buildings, loaded_facilities, loaded_clock, loaded_running) =
-            loaded.into_resources();
+        let (
+            loaded_roads,
+            loaded_zones,
+            loaded_buildings,
+            loaded_facilities,
+            loaded_clock,
+            loaded_running,
+        ) = loaded.into_resources();
 
         assert_eq!(&loaded_roads, roads);
         assert_eq!(loaded_zones.zones(), zones.zones());

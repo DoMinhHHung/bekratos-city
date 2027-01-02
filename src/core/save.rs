@@ -6,16 +6,14 @@ use std::collections::BTreeSet;
 use bevy::ecs::message::Messages;
 use bevy::prelude::{App, ButtonInput, KeyCode, Plugin, Resource, Update, World};
 
-use crate::{
-    simulation::{
-        building::{BuildingCatalog, BuildingState},
-        facility::{FacilityCatalog, FacilityCommand, FacilityCommandResult, FacilityState},
-        persistence,
-        road::{RoadCommand, RoadCommandResult, RoadNetwork},
-        schedule::{SimulationClock, SimulationRunning},
-        service::ServiceState,
-        zoning::{CellChanged, CellId, ZoneCommand, ZoneCommandResult, ZoningState},
-    },
+use crate::simulation::{
+    building::{BuildingCatalog, BuildingState},
+    facility::{FacilityCatalog, FacilityCommand, FacilityCommandResult, FacilityState},
+    persistence,
+    road::{RoadCommand, RoadCommandResult, RoadNetwork},
+    schedule::{SimulationClock, SimulationRunning},
+    service::ServiceState,
+    zoning::{CellChanged, CellId, ZoneCommand, ZoneCommandResult, ZoningState},
 };
 
 #[derive(Resource, Debug, Default)]
@@ -161,7 +159,9 @@ fn apply_candidate(world: &mut World, candidate: persistence::LoadedSimulation) 
     world.resource_mut::<Messages<ZoneCommand>>().clear();
     world.resource_mut::<Messages<ZoneCommandResult>>().clear();
     world.resource_mut::<Messages<FacilityCommand>>().clear();
-    world.resource_mut::<Messages<FacilityCommandResult>>().clear();
+    world
+        .resource_mut::<Messages<FacilityCommandResult>>()
+        .clear();
     world.resource_mut::<Messages<CellChanged>>().clear();
 
     crate::ui::cancel_tool_interaction_after_load(world);
@@ -210,8 +210,7 @@ mod tests {
 
     #[test]
     fn atomic_save_replaces_the_destination_only_after_a_complete_temp_write() {
-        let directory =
-            std::env::temp_dir().join(format!("bekratos-save-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("bekratos-save-{}", std::process::id()));
         fs::create_dir_all(&directory).expect("test directory is created");
         let path: PathBuf = directory.join("quicksave.ron");
         fs::write(&path, "previous").expect("previous save is written");

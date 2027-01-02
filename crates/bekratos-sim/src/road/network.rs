@@ -33,7 +33,6 @@ impl Default for RoadNetwork {
     }
 }
 
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RoadSnapshot {
@@ -112,12 +111,10 @@ impl RoadNetwork {
         }
     }
 
-    pub(crate) fn from_persistence_snapshot(
-        snapshot: RoadSnapshot,
-    ) -> Result<Self, String> {
+    pub(crate) fn from_persistence_snapshot(snapshot: RoadSnapshot) -> Result<Self, String> {
         use super::types::{
-            ROAD_MIN_SEGMENT_LENGTH_MM, ROAD_WORLD_BOUND_MM, RoadGeometry, RoadNode,
-            RoadSegment, RoadTypeId,
+            ROAD_MIN_SEGMENT_LENGTH_MM, ROAD_WORLD_BOUND_MM, RoadGeometry, RoadNode, RoadSegment,
+            RoadTypeId,
         };
 
         if snapshot.next_node_id == 0 || snapshot.next_segment_id == 0 {
@@ -132,11 +129,7 @@ impl RoadNetwork {
             if record.id == 0 || record.id >= snapshot.next_node_id {
                 return Err(format!("invalid road node ID {}", record.id));
             }
-            let position = WorldPos::new(
-                record.position.x,
-                record.position.y,
-                record.position.z,
-            );
+            let position = WorldPos::new(record.position.x, record.position.y, record.position.z);
             if position.y != 0
                 || !(-ROAD_WORLD_BOUND_MM..=ROAD_WORLD_BOUND_MM).contains(&position.x)
                 || !(-ROAD_WORLD_BOUND_MM..=ROAD_WORLD_BOUND_MM).contains(&position.z)
@@ -146,7 +139,11 @@ impl RoadNetwork {
             if !positions.insert((position.x, position.y, position.z)) {
                 return Err("road nodes contain duplicate positions".to_owned());
             }
-            let incident = record.incident_segments.iter().copied().collect::<BTreeSet<_>>();
+            let incident = record
+                .incident_segments
+                .iter()
+                .copied()
+                .collect::<BTreeSet<_>>();
             if incident.len() != record.incident_segments.len() {
                 return Err(format!(
                     "road node {} contains duplicate incident segment IDs",
@@ -201,7 +198,10 @@ impl RoadNetwork {
             let length_squared = u64::try_from(dx * dx + dz * dz)
                 .map_err(|_| format!("road segment {} length is out of range", record.id))?;
             if integer_sqrt(length_squared) < ROAD_MIN_SEGMENT_LENGTH_MM as u64 {
-                return Err(format!("road segment {} is shorter than the minimum", record.id));
+                return Err(format!(
+                    "road segment {} is shorter than the minimum",
+                    record.id
+                ));
             }
 
             let pair = if record.start_node < record.end_node {
@@ -240,13 +240,22 @@ impl RoadNetwork {
         if snapshot.next_segment_id <= maximum_segment_id {
             return Err("next segment ID must exceed all allocated segment IDs".to_owned());
         }
-        if nodes.values().any(|node| node.incident_segments().is_empty()) {
+        if nodes
+            .values()
+            .any(|node| node.incident_segments().is_empty())
+        {
             return Err("road network contains an isolated node".to_owned());
         }
 
         for node_id in nodes.keys() {
-            let expected = expected_incidence.get(&node_id.get()).cloned().unwrap_or_default();
-            let persisted = persisted_incidence.get(&node_id.get()).cloned().unwrap_or_default();
+            let expected = expected_incidence
+                .get(&node_id.get())
+                .cloned()
+                .unwrap_or_default();
+            let persisted = persisted_incidence
+                .get(&node_id.get())
+                .cloned()
+                .unwrap_or_default();
             if expected != persisted {
                 return Err(format!(
                     "road node {} incident segments do not match road topology",
@@ -309,7 +318,6 @@ impl RoadNetwork {
         self.revision
     }
 }
-
 
 fn integer_sqrt(value: u64) -> u64 {
     if value < 2 {
