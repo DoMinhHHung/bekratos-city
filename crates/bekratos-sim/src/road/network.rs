@@ -240,10 +240,7 @@ impl RoadNetwork {
         if snapshot.next_segment_id <= maximum_segment_id {
             return Err("next segment ID must exceed all allocated segment IDs".to_owned());
         }
-        if nodes
-            .values()
-            .any(|node| node.incident_segments().is_empty())
-        {
+        if persisted_incidence.values().any(BTreeSet::is_empty) {
             return Err("road network contains an isolated node".to_owned());
         }
 
