@@ -4,7 +4,8 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 
 use crate::{
-    core::time::GameSpeed, presentation::service_overlay::ServiceOverlayMode,
+    core::time::GameSpeed,
+    presentation::service_overlay::ServiceOverlayMode,
     simulation::{schedule::SimulationRunning, traffic::TrafficState},
 };
 
@@ -31,7 +32,13 @@ fn spawn_road_hud(
     traffic: Res<TrafficState>,
 ) {
     commands.spawn((
-        Text::new(hud_text(&state, &running, *speed, *overlay, traffic.totals())),
+        Text::new(hud_text(
+            &state,
+            &running,
+            *speed,
+            *overlay,
+            traffic.totals(),
+        )),
         TextFont {
             font_size: FontSize::Px(14.0),
             ..default()

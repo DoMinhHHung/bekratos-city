@@ -67,7 +67,8 @@ struct RoadComponent {
 struct TrafficTopology {
     revision: u64,
     node_components: BTreeMap<NodeId, NodeId>,
-    segment_snapshot: BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
+    segment_snapshot:
+        BTreeMap<SegmentId, (NodeId, NodeId, crate::road::WorldPos, crate::road::WorldPos)>,
     access_index: RoadAccessIndex,
     components: BTreeMap<NodeId, RoadComponent>,
 }
@@ -142,7 +143,12 @@ struct SearchCache {
 }
 
 impl SearchCache {
-    fn new(road_revision: u64, component_generation: u64, source: RoadAccess, jobs: &[Job]) -> Self {
+    fn new(
+        road_revision: u64,
+        component_generation: u64,
+        source: RoadAccess,
+        jobs: &[Job],
+    ) -> Self {
         let mut cache = Self {
             road_revision,
             component_generation,
@@ -229,8 +235,7 @@ impl SearchCache {
                         .length_mm
                         .saturating_sub(candidate.access.offset_mm)
                 };
-                if target_partial > 0
-                    && route.last().copied() != Some(candidate.access.segment_id)
+                if target_partial > 0 && route.last().copied() != Some(candidate.access.segment_id)
                 {
                     route.push(candidate.access.segment_id);
                 }
@@ -268,7 +273,10 @@ impl SearchCache {
     }
 
     fn normalize_cursor(&mut self) {
-        if self.cursor.is_some_and(|key| !self.candidates.contains_key(&key)) {
+        if self
+            .cursor
+            .is_some_and(|key| !self.candidates.contains_key(&key))
+        {
             self.cursor = None;
         }
         if self.cursor.is_none() {
@@ -330,7 +338,11 @@ impl SearchCache {
                 return (false, expansions);
             }
 
-            let (distance, node) = self.tree.frontier.pop_first().expect("frontier is not empty");
+            let (distance, node) = self
+                .tree
+                .frontier
+                .pop_first()
+                .expect("frontier is not empty");
             if self.tree.distances.get(&node).copied() != Some(distance) {
                 continue;
             }
@@ -377,7 +389,8 @@ impl SearchCache {
                     _ => false,
                 };
                 if replace {
-                    if let Some(previous) = self.tree.distances.insert(edge.to, candidate_distance) {
+                    if let Some(previous) = self.tree.distances.insert(edge.to, candidate_distance)
+                    {
                         self.tree.frontier.remove(&(previous, edge.to));
                     }
                     let root = self.tree.roots[&node];
@@ -420,7 +433,10 @@ impl SearchCache {
 
             let employment = publication.employment.entry(home.cell).or_default();
             employment.employed = employment.employed.saturating_add(assigned);
-            let job_workers = publication.job_assignments.entry(candidate.cell).or_default();
+            let job_workers = publication
+                .job_assignments
+                .entry(candidate.cell)
+                .or_default();
             *job_workers = job_workers.saturating_add(assigned);
             for segment in route {
                 let flow = publication.segment_flows.entry(segment).or_default();
@@ -646,17 +662,16 @@ impl TrafficState {
                     .saturating_add(employment.employed)
                     .saturating_add(employment.unemployed);
                 self.totals.employed = self.totals.employed.saturating_add(employment.employed);
-                self.totals.unemployed = self
-                    .totals
-                    .unemployed
-                    .saturating_add(employment.unemployed);
+                self.totals.unemployed =
+                    self.totals.unemployed.saturating_add(employment.unemployed);
             }
             for (job, workers) in &publication.job_assignments {
                 self.job_assignments.insert(*job, *workers);
             }
             for (segment, flow) in &publication.segment_flows {
                 self.segment_flows.insert(*segment, *flow);
-                self.segment_classes.insert(*segment, classify_traffic(*flow));
+                self.segment_classes
+                    .insert(*segment, classify_traffic(*flow));
             }
         }
     }
@@ -706,7 +721,11 @@ fn sync_traffic_inputs(
     }
 }
 
-fn rebuild_traffic_topology(roads: &RoadNetwork, buildings: &BuildingState, state: &mut TrafficState) {
+fn rebuild_traffic_topology(
+    roads: &RoadNetwork,
+    buildings: &BuildingState,
+    state: &mut TrafficState,
+) {
     let next = build_topology(roads);
     let old_topology = state.topology.take();
     let old_components = std::mem::take(&mut state.components);
@@ -714,7 +733,8 @@ fn rebuild_traffic_topology(roads: &RoadNetwork, buildings: &BuildingState, stat
     let mut affected_new = BTreeSet::new();
 
     if let Some(previous) = &old_topology {
-        let changed_segments = changed_segment_ids(&previous.segment_snapshot, &next.segment_snapshot);
+        let changed_segments =
+            changed_segment_ids(&previous.segment_snapshot, &next.segment_snapshot);
         for segment_id in &changed_segments {
             if let Some((start, end, _, _)) = previous.segment_snapshot.get(segment_id) {
                 for node in [*start, *end] {
@@ -738,10 +758,10 @@ fn rebuild_traffic_topology(roads: &RoadNetwork, buildings: &BuildingState, stat
             affected_new.extend(next.components.keys().copied());
         }
         for (node, old_root) in &previous.node_components {
-            if affected_old.contains(old_root) {
-                if let Some(new_root) = next.node_components.get(node) {
-                    affected_new.insert(*new_root);
-                }
+            if affected_old.contains(old_root)
+                && let Some(new_root) = next.node_components.get(node)
+            {
+                affected_new.insert(*new_root);
             }
         }
     } else {
@@ -810,21 +830,21 @@ fn refresh_cell_membership(
 ) {
     let old_root = state.cell_components.remove(&cell);
     state.cell_access.remove(&cell);
-    if let Some(root) = old_root {
-        if let Some(component) = state.components.get_mut(&root) {
-            component.cells.remove(&cell);
-            component.mark_dirty();
-        }
+    if let Some(root) = old_root
+        && let Some(component) = state.components.get_mut(&root)
+    {
+        component.cells.remove(&cell);
+        component.mark_dirty();
     }
 
     if buildings.building(cell).is_none() {
         return;
     }
     attach_cell_without_dirty(cell, roads, state);
-    if let Some(new_root) = state.cell_components.get(&cell).copied() {
-        if let Some(component) = state.components.get_mut(&new_root) {
-            component.mark_dirty();
-        }
+    if let Some(new_root) = state.cell_components.get(&cell).copied()
+        && let Some(component) = state.components.get_mut(&new_root)
+    {
+        component.mark_dirty();
     }
 }
 
@@ -845,16 +865,22 @@ fn build_topology(roads: &RoadNetwork) -> TrafficTopology {
             .expect("road segment end node must exist")
             .position();
         let length_mm = road_length_mm(start, end);
-        adjacency.entry(segment.start_node()).or_default().push(Edge {
-            to: segment.end_node(),
-            segment: segment.id(),
-            length_mm,
-        });
-        adjacency.entry(segment.end_node()).or_default().push(Edge {
-            to: segment.start_node(),
-            segment: segment.id(),
-            length_mm,
-        });
+        adjacency
+            .entry(segment.start_node())
+            .or_default()
+            .push(Edge {
+                to: segment.end_node(),
+                segment: segment.id(),
+                length_mm,
+            });
+        adjacency
+            .entry(segment.end_node())
+            .or_default()
+            .push(Edge {
+                to: segment.start_node(),
+                segment: segment.id(),
+                length_mm,
+            });
         segment_snapshot.insert(
             segment.id(),
             (segment.start_node(), segment.end_node(), start, end),
@@ -889,7 +915,12 @@ fn build_topology(roads: &RoadNetwork) -> TrafficTopology {
 
         let component_adjacency = nodes
             .iter()
-            .map(|node_id| (*node_id, adjacency.get(node_id).cloned().unwrap_or_default()))
+            .map(|node_id| {
+                (
+                    *node_id,
+                    adjacency.get(node_id).cloned().unwrap_or_default(),
+                )
+            })
             .collect::<BTreeMap<_, _>>();
         let segments = component_adjacency
             .values()
@@ -1048,12 +1079,7 @@ fn advance_traffic(
             let jobs = &calculation.jobs;
             let graph = &component.graph;
             let cache = calculation.search_caches.entry(key).or_insert_with(|| {
-                SearchCache::new(
-                    road_revision,
-                    component_generation,
-                    home.access,
-                    jobs,
-                )
+                SearchCache::new(road_revision, component_generation, home.access, jobs)
             });
             debug_assert_eq!(cache.road_revision, calculation.road_revision);
             debug_assert_eq!(cache.component_generation, calculation.component_generation);
@@ -1177,11 +1203,15 @@ mod tests {
             Some(BuildingStage::Occupied)
         );
         assert_eq!(
-            buildings.building(earlier_job).map(|building| building.stage()),
+            buildings
+                .building(earlier_job)
+                .map(|building| building.stage()),
             Some(BuildingStage::Occupied)
         );
         assert_eq!(
-            buildings.building(later_job).map(|building| building.stage()),
+            buildings
+                .building(later_job)
+                .map(|building| building.stage()),
             Some(BuildingStage::Occupied)
         );
 
@@ -1225,12 +1255,7 @@ mod tests {
             app.world().resource::<TrafficState>().employment(home),
             None
         );
-        assert!(
-            app.world()
-                .resource::<TrafficState>()
-                .pending_components()
-                > 0
-        );
+        assert!(app.world().resource::<TrafficState>().pending_components() > 0);
 
         app.world_mut()
             .resource_mut::<SimulationRunning>()

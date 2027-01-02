@@ -10,8 +10,8 @@ mod citizen_visual;
 pub(crate) mod effects;
 mod facility_visual;
 mod road_mesh;
-mod traffic_overlay;
 pub(crate) mod service_overlay;
+mod traffic_overlay;
 
 /// Registers all rendering and visual projection plugins.
 pub struct PresentationPlugin;

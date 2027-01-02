@@ -46,14 +46,8 @@ fn create_traffic_overlay_assets(
 ) {
     let mesh = meshes.add(Plane3d::default().mesh().size(1.0, 1.0));
     let materials = [
-        (
-            TrafficClass::Free,
-            Color::srgba(0.08, 0.78, 0.24, 0.75),
-        ),
-        (
-            TrafficClass::Busy,
-            Color::srgba(0.98, 0.63, 0.08, 0.80),
-        ),
+        (TrafficClass::Free, Color::srgba(0.08, 0.78, 0.24, 0.75)),
+        (TrafficClass::Busy, Color::srgba(0.98, 0.63, 0.08, 0.80)),
         (
             TrafficClass::Congested,
             Color::srgba(0.90, 0.10, 0.09, 0.86),
@@ -160,10 +154,9 @@ fn sync_traffic_overlay(
                     }
                 }
                 Some((entity, _)) => {
-                    commands.entity(entity).insert((
-                        transform,
-                        MeshMaterial3d(assets.materials[&class].clone()),
-                    ));
+                    commands
+                        .entity(entity)
+                        .insert((transform, MeshMaterial3d(assets.materials[&class].clone())));
                     index.segments.insert(segment.id(), (entity, class));
                 }
                 None => {
@@ -192,10 +185,7 @@ mod tests {
 
     #[test]
     fn traffic_segment_projection_uses_integer_world_positions_as_metres() {
-        let transform = segment_transform(
-            WorldPos::new(0, 0, 0),
-            WorldPos::new(8_000, 0, 0),
-        );
+        let transform = segment_transform(WorldPos::new(0, 0, 0), WorldPos::new(8_000, 0, 0));
         assert_eq!(transform.translation.x, 4.0);
         assert_eq!(transform.scale.x, 8.0);
     }
