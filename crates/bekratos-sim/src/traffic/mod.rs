@@ -1120,7 +1120,7 @@ mod tests {
     use super::{
         AccessKey, ComponentCalculation, ComponentState, Edge, Home, Job, JobEndpoint,
         RoadComponent, SearchCache, TrafficClass, TrafficPublication, TrafficState,
-        TrafficTopology, advance_traffic, classify_traffic,
+        TrafficTopology, classify_traffic,
     };
     use crate::{
         SimulationPlugin,
@@ -1311,8 +1311,8 @@ mod tests {
     }
     #[test]
     fn equal_cost_routes_choose_the_smallest_segment_id_sequence() {
-        let node = |id| NodeId::new(id);
-        let segment = |id| SegmentId::new(id);
+        let node = |id| NodeId::for_test(id);
+        let segment = |id| SegmentId::for_test(id);
         let mut graph = RoadComponent::default();
         for (from, to, segment_id, length_mm) in [
             (1, 2, 20, 100),
@@ -1385,9 +1385,9 @@ mod tests {
 
     fn pending_unemployed_component(root_id: u64, first_cell_x: i64) -> ComponentState {
         let access = RoadAccess {
-            segment_id: SegmentId::new(root_id),
-            start_node: NodeId::new(root_id),
-            end_node: NodeId::new(root_id + 1),
+            segment_id: SegmentId::for_test(root_id),
+            start_node: NodeId::for_test(root_id),
+            end_node: NodeId::for_test(root_id + 1),
             length_mm: 10,
             offset_mm: 0,
         };
@@ -1424,11 +1424,11 @@ mod tests {
     fn home_budget_is_64_across_component_boundaries() {
         let mut state = TrafficState::default();
         state.components.insert(
-            NodeId::new(1),
+            NodeId::for_test(1),
             pending_unemployed_component(1, 0),
         );
         state.components.insert(
-            NodeId::new(2),
+            NodeId::for_test(2),
             pending_unemployed_component(2, 100),
         );
         state.topology = Some(TrafficTopology {
