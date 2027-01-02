@@ -14,13 +14,10 @@ use bevy_app::{App, FixedUpdate};
 use bekratos_sim::{
     SimulationPlugin,
     building::{BuildingStage, BuildingState, parse_catalog},
-    facility::{
-        FacilityCatalog, build_road_access_index, parse_facility_catalog,
-        road_access_with_index,
-    },
+    facility::parse_facility_catalog,
     road::{RoadCommand, RoadCommandId, RoadNetwork, RoadTypeId, WorldPos},
     traffic::TrafficState,
-    zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity},
+    zoning::{CellId, ZoneCategory, ZoneCommand, ZoneCommandId, ZoneDensity, ZoningState},
 };
 
 const ROAD_SEGMENTS: usize = 5_000;
@@ -176,7 +173,7 @@ fn prepare_scenario(layout: JobLayout) -> Result<App, String> {
                 category: ZoneCategory::Residential,
                 density: ZoneDensity::Low,
             })
-            .map_err(|error| format!("could not queue residential zone: {error:?}"))?;
+            .ok_or_else(|| "could not queue residential zone: message buffer unavailable".to_owned())?;
         command_id = command_id.saturating_add(1);
     }
     for (index, cell) in jobs.into_iter().enumerate() {
@@ -193,7 +190,7 @@ fn prepare_scenario(layout: JobLayout) -> Result<App, String> {
                 category,
                 density: ZoneDensity::Low,
             })
-            .map_err(|error| format!("could not queue job zone: {error:?}"))?;
+            .ok_or_else(|| "could not queue job zone: message buffer unavailable".to_owned())?;
         command_id = command_id.saturating_add(1);
     }
     app.world_mut().run_schedule(FixedUpdate);
@@ -250,7 +247,7 @@ fn queue_linear_road_chain(app: &mut App) -> Result<Vec<RoadEdge>, String> {
                     end: WorldPos::new(next_x, 0, z),
                     road_type: RoadTypeId::new(1),
                 })
-                .map_err(|error| format!("could not queue road command: {error:?}"))?;
+                .ok_or_else(|| "could not queue road command: message buffer unavailable".to_owned())?;
             edges.push(RoadEdge {
                 row,
                 column,
@@ -268,7 +265,7 @@ fn queue_linear_road_chain(app: &mut App) -> Result<Vec<RoadEdge>, String> {
                     end: WorldPos::new(x, 0, next_z),
                     road_type: RoadTypeId::new(1),
                 })
-                .map_err(|error| format!("could not queue connector road: {error:?}"))?;
+                .ok_or_else(|| "could not queue connector road: message buffer unavailable".to_owned())?;
             edges.push(RoadEdge {
                 row,
                 column: (x / TILE_SIZE_MM) as usize,
@@ -355,7 +352,7 @@ fn validate_scenario(app: &App, layout: JobLayout) -> Result<(), String> {
     }
 
     let buildings = app.world().resource::<BuildingState>();
-    let road_access = build_road_access_index(roads);
+    let zones = app.world().resource::<ZoningState>();
     let mut homes = 0_usize;
     let mut jobs = 0_usize;
     let mut home_capacity = 0_u64;
@@ -366,7 +363,7 @@ fn validate_scenario(app: &App, layout: JobLayout) -> Result<(), String> {
         if building.stage() != BuildingStage::Occupied {
             return Err("benchmark includes a non-occupied building".to_owned());
         }
-        if road_access_with_index(*cell, roads, &road_access).is_some() {
+        if zones.zone(*cell).is_some() {
             accessible_buildings += 1;
         }
         match building.definition().category {
@@ -391,7 +388,7 @@ fn validate_scenario(app: &App, layout: JobLayout) -> Result<(), String> {
             "job preflight mismatch: {jobs} jobs and {job_capacity} job capacity"
         ));
     }
-    if accessible_buildings != homes + jobs {
+    if accessible_buildings != homes + jobs || zones.zones().len() != homes + jobs {
         return Err(format!(
             "only {accessible_buildings} of {} occupied buildings have road access",
             homes + jobs
